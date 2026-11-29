@@ -147,6 +147,26 @@ const STATUSES = {
   absent: { label: "Absent", color: "#8B8B95" },
 };
 
+// Zones JcJ : joueurs par faction, taille des groupes (1 soigneur par groupe, pas de tank)
+const PVP_ZONE_GROUPS = [
+  { perSide: 10, groupSize: 5, zones: ["Goulet des Chanteguerres", "La Bataille de Gilnéas", "Mines d'Éclargent", "Pics-Jumeaux", "Ravin d'Abondabîme", "Rivage Bouillonnant", "Temple de Kotmogu"] },
+  { perSide: 15, groupSize: 5, zones: ["Bassin d'Arathi", "Gorge des Vents Caverneux", "Œil du Cyclone", "Rivage des Anciens"] },
+  { perSide: 25, groupSize: 5, zones: ["Ashran"] },
+  { perSide: 40, groupSize: 5, zones: ["Colline Meurtrière", "Île des Conquérants", "Joug d'Hiver", "Vallée d'Altérac"] },
+  { perSide: 3, groupSize: 3, zones: ["Exploration des îles"] },
+];
+const PVP_ZONES = {};
+PVP_ZONE_GROUPS.forEach((g) => g.zones.forEach((z) => {PVP_ZONES[z] = { perSide: g.perSide, groupSize: g.groupSize };}));
+
+// Règle JcJ d'un événement : places par faction, nb de groupes, soigneurs max par faction
+function pvpRule(ev) {
+  const z = PVP_ZONES[ev.zone];
+  const perSide = z ? z.perSide : Math.ceil((ev.cap || 0) / 2);
+  const groupSize = z ? z.groupSize : 5;
+  const groups = perSide ? Math.ceil(perSide / groupSize) : 0;
+  return { perSide, groupSize, groups, heals: groups };
+}
+
 // helpers -------------------------------------------------
 function isoDate(d) {
   // date locale (et non UTC) pour éviter le décalage d'un jour en France
@@ -262,6 +282,6 @@ const SEED_EVENTS = [
 ];
 
 Object.assign(window, {
-  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS,
+  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule,
   makeSignup, isoDate,
 });

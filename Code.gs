@@ -21,7 +21,7 @@ const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le'],
   Parametres: ['cle', 'valeur'],
 };
@@ -36,6 +36,24 @@ const TYPES_EVENEMENT = ['raid', 'mythic', 'pvp', 'social'];
 const ROLES_JEU = ['tank', 'heal', 'dps'];
 const STATUTS = ['confirmed', 'tentative', 'absent'];
 const FACTIONS = ['Alliance', 'Horde'];
+
+// Zones JcJ : joueurs par faction et taille des groupes.
+// Règle de rôles en JcJ : pas de tank, 1 soigneur par groupe.
+const ZONES_JCJ = {};
+[
+  [10, 5, ['Goulet des Chanteguerres', 'La Bataille de Gilnéas', "Mines d'Éclargent", 'Pics-Jumeaux', "Ravin d'Abondabîme", 'Rivage Bouillonnant', 'Temple de Kotmogu']],
+  [15, 5, ["Bassin d'Arathi", 'Gorge des Vents Caverneux', 'Œil du Cyclone', 'Rivage des Anciens']],
+  [25, 5, ['Ashran']],
+  [40, 5, ['Colline Meurtrière', 'Île des Conquérants', "Joug d'Hiver", "Vallée d'Altérac"]],
+  [3, 3, ['Exploration des îles']],
+].forEach(([parFaction, taille, noms]) => noms.forEach((n) => { ZONES_JCJ[n] = { parFaction: parFaction, taille: taille }; }));
+
+function regleJcj_(ev) {
+  const z = ZONES_JCJ[ev.zone];
+  const parFaction = z ? z.parFaction : Math.ceil((Number(ev.places) || 0) / 2);
+  const taille = z ? z.taille : 5;
+  return { parFaction: parFaction, soigneurs: parFaction ? Math.ceil(parFaction / taille) : 0 };
+}
 
 // Sécurité des mots de passe
 const ITERATIONS_HACHAGE = 2000;   // hachage SHA-256 répété (ralentit les attaques par force brute)
@@ -67,6 +85,7 @@ function initialiser() {
 function handle_(req) {
   MEMO = {};
   SS = null;
+  FEUILLES = {};
   const action = ACTIONS[req && req.action];
   if (!action) return json_({ ok: false, erreur: 'Action inconnue.' });
   const lock = LockService.getScriptLock();
@@ -180,7 +199,26 @@ const ACTIONS = {
     const statut = STATUTS.includes(req.statut) ? req.statut : 'confirmed';
 
     // Une inscription par compte et par événement : on la met à jour si elle existe.
-    const existante = rows_('Inscriptions').find((i) => i.evenement_id === ev.id && i.compte_id === moi.id);
+    const toutes = rows_('Inscriptions');
+    const existante = toutes.find((i) => i.evenement_id === ev.id && i.compte_id === moi.id);
+
+    if (ev.type === 'pvp') {
+      if (role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
+      if (statut !== 'absent') {
+        const regle = regleJcj_(ev);
+        const persos = rows_('Personnages');
+        const factionDe = {};
+        persos.forEach((p) => { factionDe[p.id] = p.faction; });
+        const memeCamp = toutes.filter((i) => i.evenement_id === ev.id && i.compte_id !== moi.id &&
+          i.statut !== 'absent' && factionDe[i.perso_id] === perso.faction);
+        if (regle.parFaction && memeCamp.length >= regle.parFaction) {
+          fail_('Le camp ' + perso.faction + ' est complet (' + regle.parFaction + ' joueurs). Tu peux t\'inscrire comme absent ou avec un personnage de l\'autre faction.');
+        }
+        if (role === 'heal' && memeCamp.filter((i) => i.role === 'heal').length >= regle.soigneurs) {
+          fail_('Il y a déjà ' + regle.soigneurs + ' soigneur' + (regle.soigneurs > 1 ? 's' : '') + ' côté ' + perso.faction + ' (1 par groupe). Choisis une spécialisation DPS.');
+        }
+      }
+    }
     const ligne = {
       id: existante ? existante.id : newId_('i_'),
       evenement_id: ev.id,
@@ -330,6 +368,7 @@ function etat_(moi) {
     cap: Number(e.places) || 0,
     ilvl: Number(e.ilvl) || 0,
     desc: e.description,
+    zone: e.zone || '',
     signups: inscriptions
       .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
       .map((i) => {
@@ -440,14 +479,23 @@ function lireEvenement_(d) {
   const heure = String(d.time || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('Date invalide.');
   if (!/^\d{2}:\d{2}$/.test(heure)) fail_('Heure invalide.');
+  const type = TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type d\'événement invalide.');
+  let places = Math.max(0, Math.min(40, Number(d.cap) || 0));
+  let zone = '';
+  if (type === 'pvp') {
+    zone = String(d.zone || '');
+    if (!ZONES_JCJ[zone]) fail_('Choisis une zone JcJ.');
+    places = ZONES_JCJ[zone].parFaction * 2;
+  }
   return {
     titre: texte_(d.title, 'Titre', 1, 64),
-    type: TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type d\'événement invalide.'),
+    type: type,
     date: date,
     heure: heure,
-    places: String(Math.max(0, Math.min(40, Number(d.cap) || 0))),
+    places: String(places),
     ilvl: String(Math.max(0, Math.min(999, Number(d.ilvl) || 0))),
     description: String(d.desc || '').slice(0, 400),
+    zone: zone,
   };
 }
 
@@ -521,17 +569,23 @@ function maintenant_() {
 // Cache par requête : chaque onglet n'est lu qu'une fois par appel.
 let MEMO = {};
 let SS = null;
+let FEUILLES = {};
 
 function table_(nom) {
   if (!SS) SS = SpreadsheetApp.getActiveSpreadsheet();
   const ss = SS;
+  if (FEUILLES[nom]) return FEUILLES[nom];
+  const cols = TABLES[nom];
   let sh = ss.getSheetByName(nom);
   if (!sh) {
-    const cols = TABLES[nom];
     sh = ss.insertSheet(nom);
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < cols.length) {
+    // nouvelle colonne ajoutée dans une mise à jour du script
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
   }
+  FEUILLES[nom] = sh;
   return sh;
 }
 

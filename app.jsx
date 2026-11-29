@@ -251,6 +251,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
         </div>
         <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}</h1>
         <div className="dh-meta">
+          {event.zone && event.zone !== event.title && <span className="dh-badge">{event.zone}</span>}
           {event.ilvl > 0 && <span className="dh-badge">iLvl requis {event.ilvl}</span>}
           <span className="dh-badge">{total}{event.cap ? ` / ${event.cap}` : ""} inscrits</span>
         </div>

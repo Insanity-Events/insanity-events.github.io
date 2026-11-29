@@ -115,14 +115,104 @@ function EventRow({ event, active, onClick }) {
         </div>
         <div className="er-title">{event.title}</div>
         <div className="er-roles">
-          <RoleChip role="tank" count={by.tank} />
-          <RoleChip role="heal" count={by.heal} />
-          <RoleChip role="dps" count={by.dps} />
+          {event.type === "pvp" ? <FactionChips event={event} /> :
+          <>
+              <RoleChip role="tank" count={by.tank} />
+              <RoleChip role="heal" count={by.heal} />
+              <RoleChip role="dps" count={by.dps} />
+            </>}
           <span className="er-total">{total}{event.cap ? `/${event.cap}` : ""}</span>
         </div>
       </div>
     </button>);
 
+}
+
+// ---- JcJ : factions et groupes ----
+const FACTION_COLORS = { Alliance: "#4A8FE7", Horde: "#D8434A" };
+
+function sideCount(event, faction) {
+  return event.signups.filter((s) => s.status !== "absent" && s.faction === faction);
+}
+
+function FactionChips({ event }) {
+  const r = window.pvpRule(event);
+  return (
+    <>
+      {["Alliance", "Horde"].map((f) =>
+      <span key={f} className="role-chip" style={{ color: FACTION_COLORS[f], borderColor: FACTION_COLORS[f] + "44" }}>
+          {f === "Alliance" ? "A" : "H"} {sideCount(event, f).length}/{r.perSide}
+        </span>
+      )}
+    </>);
+}
+
+function buildGroups(list, r) {
+  const order = (a, b) => (a.status === b.status ? 0 : a.status === "confirmed" ? -1 : 1);
+  const heals = list.filter((s) => s.role === "heal").sort(order);
+  const others = list.filter((s) => s.role !== "heal").sort(order);
+  const groups = Array.from({ length: Math.max(1, r.groups) }, () => ({ heal: null, members: [] }));
+  const reserve = [];
+  heals.forEach((h, i) => {if (i < groups.length) groups[i].heal = h;else reserve.push(h);});
+  // les DPS remplissent d'abord les places DPS, puis les places de soigneur restées libres
+  const overflow = [];
+  others.forEach((d) => {
+    const g = groups.find((x) => x.members.length < r.groupSize - 1);
+    if (g) g.members.push(d);else overflow.push(d);
+  });
+  overflow.forEach((d) => {
+    const g = groups.find((x) => !x.heal && x.members.length < r.groupSize);
+    if (g) g.members.push(d);else reserve.push(d);
+  });
+  return { groups, reserve };
+}
+
+function PvpSide({ event, faction, r }) {
+  const list = sideCount(event, faction);
+  const { groups, reserve } = buildGroups(list, r);
+  const col = FACTION_COLORS[faction];
+  const healCount = list.filter((s) => s.role === "heal").length;
+  return (
+    <div className="pvp-side" style={{ borderColor: col + "55" }}>
+      <div className="pvp-side-head" style={{ color: col }}>
+        <span className="pvp-side-name">{faction}</span>
+        <span className="pvp-side-count">{list.length}/{r.perSide}</span>
+        <span className="pvp-side-heals" title="Soigneurs (1 par groupe)">✚ {healCount}/{r.heals}</span>
+      </div>
+      <div className={"pvp-groups" + (r.groups > 4 ? " many" : "")}>
+        {groups.map((g, i) =>
+        <div key={i} className="pvp-group">
+            <div className="pvp-group-title">Groupe {i + 1}</div>
+            {g.heal ? <RosterMember s={g.heal} dim={g.heal.status === "tentative"} /> :
+          g.members.length < r.groupSize && <div className="pvp-slot heal">✚ soigneur</div>}
+            {g.members.map((m) => <RosterMember key={m.id} s={m} dim={m.status === "tentative"} />)}
+            {Array.from({ length: Math.max(0, r.groupSize - 1 - g.members.length) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
+          </div>
+        )}
+      </div>
+      {reserve.length > 0 &&
+      <div className="pvp-reserve"><span className="absent-label">Hors groupes</span>{reserve.map((s) => <RosterMember key={s.id} s={s} dim />)}</div>
+      }
+    </div>);
+}
+
+function PvpRoster({ event }) {
+  const r = window.pvpRule(event);
+  const absents = event.signups.filter((s) => s.status === "absent");
+  return (
+    <div className="roster">
+      <div className="pvp-rule">Pas de tank · 1 soigneur par groupe de {r.groupSize} · {r.perSide} joueurs par faction</div>
+      <div className="pvp-sides">
+        <PvpSide event={event} faction="Alliance" r={r} />
+        <PvpSide event={event} faction="Horde" r={r} />
+      </div>
+      {absents.length > 0 &&
+      <div className="absent-row">
+          <span className="absent-label">Absents</span>
+          {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
+        </div>
+      }
+    </div>);
 }
 
 // ---- Roster grouped by role ----
@@ -159,6 +249,7 @@ function RosterMember({ s, dim }) {
 }
 
 function RosterView({ event }) {
+  if (event.type === "pvp") return <PvpRoster event={event} />;
   const roles = ["tank", "heal", "dps"];
   const byRole = { tank: [], heal: [], dps: [] };
   event.signups.filter((s) => s.status !== "absent").forEach((s) => {if (byRole[s.role]) byRole[s.role].push(s);});
@@ -198,7 +289,18 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
   const [charId, setCharId] = useState(initialChar);
   const [draft, setDraft] = useState(window.emptyCharacter());
   const startChar = chars.find((c) => c.id === initialChar);
-  const [spec, setSpec] = useState(mySignup ? mySignup.spec : startChar ? startChar.spec : "");
+  const isPvp = event.type === "pvp";
+  // en JcJ, une spé tank n'est pas proposée : on prend la première spé non-tank
+  function defaultSpec(c) {
+    if (!c || !window.CLASSES[c.cls]) return c ? c.spec : "";
+    const def = window.CLASSES[c.cls].specs.find((x) => x.name === c.spec);
+    if (isPvp && def && def.role === "tank") {
+      const alt = window.CLASSES[c.cls].specs.find((x) => x.role !== "tank");
+      return alt ? alt.name : "";
+    }
+    return c.spec;
+  }
+  const [spec, setSpec] = useState(mySignup ? mySignup.spec : defaultSpec(startChar));
   const [status, setStatus] = useState(mySignup ? mySignup.status : "confirmed");
   const [err, setErr] = useState("");
 
@@ -212,7 +314,7 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
   function pick(id) {
     setCharId(id);setErr("");
     const c = chars.find((x) => x.id === id);
-    if (c) setSpec(c.spec);
+    if (c) setSpec(defaultSpec(c));
   }
 
   async function submit(e) {
@@ -221,6 +323,7 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
     if (!char) return setErr("Choisis un personnage.");else
     if (!spec) return setErr("Choisis une spécialisation.");
     if (!role) return setErr("Choisis une spécialisation.");
+    if (isPvp && role === "tank") return setErr("Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS pour cet événement.");
     setErr("");
     try {
       await onSubmit({ persoId: isNew ? undefined : charId, perso: isNew ? { ...draft, name: draft.name.trim() } : undefined, spe: curSpec, role, statut: status });
@@ -254,9 +357,11 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
       char &&
       <div className="field">
           <span className="field-label">Spécialisation pour cet événement</span>
-          <window.SpecPicker cls={char.cls} value={spec} onChange={setSpec} />
+          <window.SpecPicker cls={char.cls} value={spec} onChange={setSpec} noTank={isPvp} />
         </div>
       }
+
+      {isPvp && <PvpSignupInfo event={event} faction={isNew ? draft.faction : char ? char.faction : ""} role={role} mySignup={mySignup} />}
 
       <div className="field">
         <span className="field-label">Présence</span>
@@ -274,6 +379,21 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
 
       <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : mySignup ? "Mettre à jour" : "Confirmer l'inscription"}</button>
     </form>);
+}
+
+function PvpSignupInfo({ event, faction, role, mySignup }) {
+  if (!faction) return null;
+  const r = window.pvpRule(event);
+  const others = sideCount(event, faction).filter((s) => !s.mine);
+  const heals = others.filter((s) => s.role === "heal").length;
+  const full = others.length >= r.perSide;
+  const healsFull = heals >= r.heals;
+  return (
+    <div className={"pvp-info" + (full || role === "heal" && healsFull ? " warn" : "")}>
+      <strong style={{ color: FACTION_COLORS[faction] }}>{faction}</strong> : {others.length}/{r.perSide} places prises · soigneurs {heals}/{r.heals}
+      {full && <div>Ce camp est complet : seule une inscription « Absent » est possible.</div>}
+      {!full && role === "heal" && healsFull && <div>Plus de place de soigneur dans ce camp : choisis une spé DPS.</div>}
+    </div>);
 }
 
 Object.assign(window, {

@@ -329,6 +329,28 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 .pwd-rules{list-style:none;margin:-8px 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);}
 .pwd-rules li.ok{color:#3FB950;}
 .banner-warn{margin:16px 34px 0;padding:12px 16px;border:1px solid #D9A40666;background:#D9A40614;color:#f0c75a;border-radius:10px;font-size:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;}
+
+/* ---------- JcJ ---------- */
+.pvp-cap{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 13px;font-size:14px;font-weight:600;line-height:1.5;}
+.pvp-cap span{font-size:12px;color:var(--muted);font-weight:500;}
+.pvp-rule{font-size:12.5px;color:var(--muted);margin:-6px 0 14px;}
+.pvp-sides{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+.pvp-side{border:1px solid;border-radius:var(--radius);padding:12px;background:var(--bg2);min-width:0;}
+.pvp-side-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);font-weight:700;}
+.pvp-side-name{font-size:14.5px;}
+.pvp-side-count{margin-left:auto;font-family:var(--font-mono);font-size:12.5px;}
+.pvp-side-heals{font-family:var(--font-mono);font-size:12.5px;color:#3FB950;}
+.pvp-groups{display:grid;grid-template-columns:1fr;gap:8px;}
+.pvp-groups.many{grid-template-columns:1fr 1fr;}
+.pvp-group{border:1px solid var(--border);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;background:var(--surface);}
+.pvp-group-title{font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px;}
+.pvp-slot{font-size:12px;color:var(--muted);opacity:.45;border:1px dashed var(--border2);border-radius:6px;padding:2px 8px;}
+.pvp-slot.heal{color:#3FB950;opacity:.6;}
+.pvp-reserve{display:flex;flex-direction:column;gap:5px;margin-top:10px;}
+.pvp-info{font-size:13px;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:16px;line-height:1.5;}
+.pvp-info.warn{border-color:#D9A40666;color:#f0c75a;}
+@media (max-width:1400px){.pvp-groups.many{grid-template-columns:1fr;}}
+@media (max-width:640px){.pvp-sides{grid-template-columns:1fr;}}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -340,13 +362,13 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=3"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=3"></script>
-<script type="text/babel" src="data.jsx?v=3"></script>
-<script type="text/babel" src="components.jsx?v=3"></script>
-<script type="text/babel" src="accounts.jsx?v=3"></script>
-<script type="text/babel" src="admin.jsx?v=3"></script>
-<script type="text/babel" src="organizer.jsx?v=3"></script>
-<script type="text/babel" src="app.jsx?v=3"></script>
+<script src="config.js?v=4"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=4"></script>
+<script type="text/babel" src="data.jsx?v=4"></script>
+<script type="text/babel" src="components.jsx?v=4"></script>
+<script type="text/babel" src="accounts.jsx?v=4"></script>
+<script type="text/babel" src="admin.jsx?v=4"></script>
+<script type="text/babel" src="organizer.jsx?v=4"></script>
+<script type="text/babel" src="app.jsx?v=4"></script>
 </body>
 </html>

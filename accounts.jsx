@@ -159,12 +159,12 @@ function CharacterFields({ value, onChange }) {
 
 }
 
-function SpecPicker({ cls, value, onChange }) {
+function SpecPicker({ cls, value, onChange, noTank }) {
   const c = window.CLASSES[cls];
   if (!c) return null;
   return (
     <div className="spec-row">
-      {c.specs.map((s) =>
+      {c.specs.filter((s) => !noTank || s.role !== "tank").map((s) =>
       <button type="button" key={s.name} className={"spec-pill" + (value === s.name ? " on" : "")} onClick={() => onChange(s.name)}>
           <span className="spec-role" style={{ color: window.ROLES[s.role].color }}>{window.ROLES[s.role].glyph}</span>
           {s.name}

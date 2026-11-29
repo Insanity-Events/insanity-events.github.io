@@ -2,7 +2,7 @@
 const { useState: useStateOrg, useMemo: useMemoOrg } = React;
 
 function emptyForm() {
-  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 619, desc: "" };
+  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 619, desc: "", zone: "" };
 }
 
 function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
@@ -15,13 +15,14 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
 
   function startEdit(ev) {
     setEditId(ev.id);
-    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "" });
+    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "" });
     if (window.scrollOrgTop) window.scrollOrgTop();
   }
   function reset() {setForm(emptyForm());setEditId(null);}
 
   async function submit(e) {
     e.preventDefault();
+    if (form.type === "pvp" && !window.PVP_ZONES[form.zone]) return setErr("Choisis une zone JcJ.");
     if (!form.title.trim()) return setErr("Indique un titre.");
     if (!form.date || !form.time) return setErr("Indique la date et l'heure.");
     setErr("");
@@ -56,7 +57,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
               {Object.entries(window.EVENT_TYPES).map(([k, v]) =>
               <button type="button" key={k} className={"type-opt" + (form.type === k ? " on" : "")}
               style={form.type === k ? { borderColor: v.color, background: v.color + "1F", color: v.accent } : {}}
-              onClick={() => set("type", k)}>{v.label}</button>
+              onClick={() => setForm((f) => ({ ...f, type: k, zone: k === "pvp" ? f.zone : "" }))}>{v.label}</button>
               )}
             </div>
           </div>
@@ -72,11 +73,41 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
             </label>
           </div>
 
-          <div className="field-row">
-            <label className="field">
-              <span className="field-label">Places (0 = illimité)</span>
-              <input className="inp" type="number" min="0" max="40" value={form.cap} onChange={(e) => set("cap", e.target.value)} />
+          {form.type === "pvp" &&
+          <label className="field">
+              <span className="field-label">Zone</span>
+              <select className="inp" value={form.zone} onChange={(e) => {
+              const z = e.target.value;
+              const def = window.PVP_ZONES[z];
+              setForm((f) => ({ ...f, zone: z, cap: def ? def.perSide * 2 : f.cap, title: !f.title.trim() || window.PVP_ZONES[f.title] ? z : f.title }));
+            }}>
+                <option value="">— Choisir une zone —</option>
+                {window.PVP_ZONE_GROUPS.map((g) =>
+              <optgroup key={g.perSide} label={g.perSide * 2 + " joueurs — " + g.perSide + " par faction"}>
+                    {g.zones.map((z) => <option key={z} value={z}>{z}</option>)}
+                  </optgroup>
+              )}
+              </select>
             </label>
+          }
+
+          <div className="field-row">
+            {form.type === "pvp" ?
+            <div className="field">
+                <span className="field-label">Places</span>
+                <div className="pvp-cap">
+                  {window.PVP_ZONES[form.zone] ? (() => {
+                  const r = window.pvpRule({ zone: form.zone });
+                  return <>{r.perSide * 2} joueurs · {r.perSide} Horde + {r.perSide} Alliance<br /><span>{r.groups} groupe{r.groups > 1 ? "s" : ""} de {r.groupSize} par faction · pas de tank · {r.heals} soigneur{r.heals > 1 ? "s" : ""} max par faction</span></>;
+                })() : <span>Fixé par la zone choisie</span>}
+                </div>
+              </div> :
+
+            <label className="field">
+                <span className="field-label">Places (0 = illimité)</span>
+                <input className="inp" type="number" min="0" max="40" value={form.cap} onChange={(e) => set("cap", e.target.value)} />
+              </label>
+            }
             <label className="field">
               <span className="field-label">iLvl requis (0 = aucun)</span>
               <input className="inp" type="number" min="0" max="700" value={form.ilvl} onChange={(e) => set("ilvl", e.target.value)} />
@@ -115,6 +146,8 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                   <div className="oi-title">{ev.title}</div>
                   <div className="oi-meta">
                     <span>{total}{ev.cap ? `/${ev.cap}` : ""} inscrits</span>
+                    {ev.zone && <span className="oi-dot">·</span>}
+                    {ev.zone && <span>{ev.zone}</span>}
                     {ev.ilvl > 0 && <span className="oi-dot">·</span>}
                     {ev.ilvl > 0 && <span>iLvl {ev.ilvl}</span>}
                   </div>
