@@ -17,9 +17,10 @@ function rosterCounts(event) {
   return { by, total: active.length, bench: event.signups.filter((s) => s.bench).length };
 }
 
-// Ligne /inv pour le jeu : Pseudo-Royaume (espaces du royaume retirés)
+// Ligne /inv pour le jeu : Pseudo-Royaume. Le royaume perd ses espaces et ses tirets,
+// les apostrophes sont conservées (Arak-arahm → Arakarahm, Cho'gall → Cho'gall).
 function invLine(s) {
-  const realm = (s.realm || "").replace(/\s+/g, "");
+  const realm = (s.realm || "").replace(/[\s-]+/g, "");
   return "/inv " + s.pseudo + (realm ? "-" + realm : "");
 }
 
@@ -137,21 +138,29 @@ function EventRow({ event, active, onClick }) {
 // ---- JcJ : factions et groupes ----
 const FACTION_COLORS = { Alliance: "#4A8FE7", Horde: "#D8434A" };
 
+// faction = null → tous les joueurs (arènes)
 function sideCount(event, faction) {
-  return event.signups.filter((s) => s.status !== "absent" && !s.bench && s.faction === faction);
+  return event.signups.filter((s) => s.status !== "absent" && !s.bench && (!faction || s.faction === faction));
 }
 function sideBench(event, faction) {
-  return event.signups.filter((s) => s.bench && s.faction === faction);
+  return event.signups.filter((s) => s.bench && (!faction || s.faction === faction));
+}
+function pvpSides(event) {
+  const mode = window.pvpRule(event).mode;
+  if (mode === "arene") return [null];
+  if (mode === "solo") return [event.faction || "Alliance"];
+  return ["Alliance", "Horde"];
 }
 
 function FactionChips({ event }) {
   return (
     <>
-      {["Alliance", "Horde"].map((f) => {
+      {pvpSides(event).map((f) => {
         const r = window.pvpRule(event, sideCount(event, f).length + sideBench(event, f).length);
+        const col = f ? FACTION_COLORS[f] : "#C19BFF";
         return (
-          <span key={f} className="role-chip" style={{ color: FACTION_COLORS[f], borderColor: FACTION_COLORS[f] + "44" }}>
-            {f === "Alliance" ? "A" : "H"} {sideCount(event, f).length}{r.unlimited ? "" : "/" + r.perSide}
+          <span key={f || "all"} className="role-chip" style={{ color: col, borderColor: col + "44" }}>
+            {f ? (f === "Alliance" ? "A " : "H ") + sideCount(event, f).length + (r.unlimited ? "" : "/" + r.perSide) : r.groups + " équipe" + (r.groups > 1 ? "s" : "")}
           </span>);
       })}
     </>);
@@ -182,19 +191,20 @@ function PvpSide({ event, faction }) {
   const benchList = sideBench(event, faction);
   const r = window.pvpRule(event, list.length + benchList.length);
   const { groups, reserve } = buildGroups(list, r);
-  const col = FACTION_COLORS[faction];
+  const col = faction ? FACTION_COLORS[faction] : "#C19BFF";
+  const groupWord = r.mode === "arene" ? "Équipe" : "Groupe";
   const healCount = list.filter((s) => s.role === "heal").length;
   return (
     <div className="pvp-side" style={{ borderColor: col + "55" }}>
       <div className="pvp-side-head" style={{ color: col }}>
-        <span className="pvp-side-name">{faction}</span>
+        <span className="pvp-side-name">{faction || "Équipes (factions mélangées)"}</span>
         <span className="pvp-side-count">{list.length}{r.unlimited ? "" : "/" + r.perSide}</span>
         <span className="pvp-side-heals" title="Soigneurs (1 par groupe)">✚ {healCount}/{r.heals}</span>
       </div>
       <div className={"pvp-groups" + (r.groups > 4 ? " many" : "")}>
         {groups.map((g, i) =>
         <div key={i} className="pvp-group">
-            <div className="pvp-group-title">Groupe {i + 1}</div>
+            <div className="pvp-group-title">{groupWord} {i + 1}</div>
             {g.heal ? <RosterMember s={g.heal} dim={g.heal.status === "tentative"} /> :
           g.members.length < r.groupSize && <div className="pvp-slot heal">✚ soigneur</div>}
             {g.members.map((m) => <RosterMember key={m.id} s={m} dim={m.status === "tentative"} />)}
@@ -213,13 +223,16 @@ function PvpSide({ event, faction }) {
 
 function PvpRoster({ event, canManage }) {
   const r = window.pvpRule(event);
+  const sides = pvpSides(event);
   const absents = event.signups.filter((s) => s.status === "absent");
+  const rule = r.mode === "arene" ? "Équipes de " + r.groupSize + " · factions mélangées · pas de tank · 1 soigneur max par équipe" :
+  r.mode === "solo" ? "Entraînement contre l'IA · réservé à la faction " + (event.faction || "?") + " · " + r.perSide + " joueurs · pas de tank · 1 soigneur par groupe de " + r.groupSize :
+  "Pas de tank · 1 soigneur par groupe de " + r.groupSize + " · " + (r.unlimited ? "nombre de joueurs illimité" : r.perSide + " joueurs par faction");
   return (
     <div className="roster">
-      <div className="pvp-rule">Pas de tank · 1 soigneur par groupe de {r.groupSize} · {r.unlimited ? "nombre de joueurs illimité" : r.perSide + " joueurs par faction"}</div>
-      <div className="pvp-sides">
-        <PvpSide event={event} faction="Alliance" />
-        <PvpSide event={event} faction="Horde" />
+      <div className="pvp-rule">{rule}</div>
+      <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
+        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} />)}
       </div>
       {absents.length > 0 &&
       <div className="absent-row">
@@ -228,8 +241,8 @@ function PvpRoster({ event, canManage }) {
         </div>
       }
       {canManage &&
-      <div className="inv-sides">
-          {["Alliance", "Horde"].map((f) => <InvBlock key={f} title={"Invitations " + f} list={sideCount(event, f)} color={FACTION_COLORS[f]} />)}
+      <div className={"inv-sides" + (sides.length === 1 ? " single" : "")}>
+          {sides.map((f) => <InvBlock key={f || "all"} title={"Invitations" + (f ? " " + f : "")} list={sideCount(event, f)} color={f ? FACTION_COLORS[f] : "var(--gold)"} />)}
         </div>
       }
     </div>);
@@ -290,8 +303,46 @@ function RosterMember({ s, dim, rank }) {
 
 }
 
+// ---- Donjon : groupes de 5 (1 tank, 1 soigneur, 3 DPS), ajoutés automatiquement ----
+function DungeonRoster({ event, canManage }) {
+  const order = (a, b) => (a.status === b.status ? 0 : a.status === "confirmed" ? -1 : 1);
+  const list = event.signups.filter((s) => s.status !== "absent");
+  const tanks = list.filter((s) => s.role === "tank").sort(order);
+  const heals = list.filter((s) => s.role === "heal").sort(order);
+  const dps = list.filter((s) => s.role === "dps").sort(order);
+  const n = Math.max(1, tanks.length, heals.length, Math.ceil(dps.length / 3));
+  const groups = Array.from({ length: n }, (_, i) => ({ tank: tanks[i], heal: heals[i], dps: dps.slice(i * 3, i * 3 + 3) }));
+  const absents = event.signups.filter((s) => s.status === "absent");
+  const slot = (role, k) => <div key={k} className="pvp-slot" style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</div>;
+  return (
+    <div className="roster">
+      <div className="pvp-rule">Groupes de 5 : 1 tank, 1 soigneur, 3 DPS · factions mélangées · un groupe est ajouté automatiquement quand le précédent est plein</div>
+      <div className="dungeon-groups">
+        {groups.map((g, i) => {
+          const complete = g.tank && g.heal && g.dps.length === 3;
+          return (
+            <div key={i} className={"pvp-group" + (complete ? " complete" : "")}>
+              <div className="pvp-group-title">Groupe {i + 1}{complete ? " · complet" : ""}</div>
+              {g.tank ? <RosterMember s={g.tank} dim={g.tank.status === "tentative"} /> : slot("tank", "t")}
+              {g.heal ? <RosterMember s={g.heal} dim={g.heal.status === "tentative"} /> : slot("heal", "h")}
+              {g.dps.map((m) => <RosterMember key={m.id} s={m} dim={m.status === "tentative"} />)}
+              {Array.from({ length: 3 - g.dps.length }, (_, k) => slot("dps", "d" + k))}
+            </div>);
+        })}
+      </div>
+      {absents.length > 0 &&
+      <div className="absent-row">
+          <span className="absent-label">Absents</span>
+          {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
+        </div>
+      }
+      {canManage && <InvBlock title="Invitations" list={list} color="var(--gold)" />}
+    </div>);
+}
+
 function RosterView({ event, canManage }) {
   if (event.type === "pvp") return <PvpRoster event={event} canManage={canManage} />;
+  if (event.type === "mythic") return <DungeonRoster event={event} canManage={canManage} />;
   const roles = ["tank", "heal", "dps"];
   const byRole = { tank: [], heal: [], dps: [] };
   const titulaires = event.signups.filter((s) => s.status !== "absent" && !s.bench);
@@ -438,6 +489,11 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
 
 function PvpSignupInfo({ event, faction, role, mySignup }) {
   if (!faction) return null;
+  const mode = window.pvpRule(event).mode;
+  if (mode === "solo" && event.faction && faction !== event.faction) {
+    return <div className="pvp-info warn">Cet entraînement est réservé à la faction <strong style={{ color: FACTION_COLORS[event.faction] }}>{event.faction}</strong> : choisis un personnage {event.faction}.</div>;
+  }
+  if (mode === "arene") faction = null;
   const others = sideCount(event, faction).filter((s) => !s.mine);
   const r = window.pvpRule(event, others.length + sideBench(event, faction).length + 1);
   const heals = others.filter((s) => s.role === "heal").length;
@@ -446,7 +502,7 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
   if (mySignup && mySignup.bench) return null;
   return (
     <div className={"pvp-info" + (full || role === "heal" && healsFull ? " warn" : "")}>
-      <strong style={{ color: FACTION_COLORS[faction] }}>{faction}</strong> : {others.length}{r.unlimited ? "" : "/" + r.perSide} joueurs · soigneurs {heals}/{r.heals}
+      <strong style={{ color: faction ? FACTION_COLORS[faction] : "#C19BFF" }}>{faction || "Arène"}</strong> : {others.length}{r.unlimited ? "" : "/" + r.perSide} joueurs{mode === "arene" ? " · " + r.groups + " équipe" + (r.groups > 1 ? "s" : "") : ""} · soigneurs {heals}/{r.heals}
       {full && <div>Ce camp est complet : tu seras inscrit comme remplaçant.</div>}
       {!full && role === "heal" && healsFull && <div>Toutes les places de soigneur sont prises : tu seras remplaçant, ou choisis une spé DPS.</div>}
     </div>);

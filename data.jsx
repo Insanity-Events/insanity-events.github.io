@@ -136,7 +136,7 @@ const ROLES = {
 
 const EVENT_TYPES = {
   raid: { label: "Raid", color: "#C9A227", accent: "#E7C44D" },
-  mythic: { label: "Donjon M+", color: "#A371F7", accent: "#C19BFF" },
+  mythic: { label: "Donjon", color: "#A371F7", accent: "#C19BFF" },
   pvp: { label: "JcJ", color: "#E5484D", accent: "#FF6B6F" },
   social: { label: "Social / RP", color: "#3FB6A8", accent: "#5FD6C8" },
 };
@@ -147,27 +147,42 @@ const STATUSES = {
   absent: { label: "Absent", color: "#8B8B95" },
 };
 
-// Zones JcJ : joueurs par faction, taille des groupes (1 soigneur par groupe, pas de tank)
+// Zones JcJ, regroupées pour la liste déroulante de l'organisateur.
+//   mode "bg"    : Horde contre Alliance, perSide joueurs par faction (0 = illimité)
+//   mode "solo"  : terrain d'entraînement contre l'IA, une seule faction (choisie à la création)
+//   mode "arene" : équipes de groupSize joueurs, factions mélangées, nombre d'équipes illimité
 const PVP_ZONE_GROUPS = [
-  { perSide: 10, groupSize: 5, zones: ["Goulet des Chanteguerres", "La Bataille de Gilnéas", "Mines d'Éclargent", "Pics-Jumeaux", "Ravin d'Abondabîme", "Rivage Bouillonnant", "Temple de Kotmogu"] },
-  { perSide: 15, groupSize: 5, zones: ["Bassin d'Arathi", "Gorge des Vents Caverneux", "Œil du Cyclone", "Rivage des Anciens"] },
-  { perSide: 25, groupSize: 5, zones: ["Ashran"] },
-  { perSide: 40, groupSize: 5, zones: ["Colline Meurtrière", "Île des Conquérants", "Joug d'Hiver", "Vallée d'Altérac"] },
-  { perSide: 3, groupSize: 3, zones: ["Exploration des îles"] },
-  { perSide: 0, groupSize: 5, zones: ["JcJ libre"] }, // 0 = illimité
+  { label: "Champs de bataille — 20 joueurs (10 par faction)", mode: "bg", perSide: 10, groupSize: 5, zones: ["Goulet des Chanteguerres", "La Bataille de Gilnéas", "Mines d'Éclargent", "Pics-Jumeaux", "Ravin d'Abondabîme", "Rivage Bouillonnant", "Temple de Kotmogu"] },
+  { label: "Champs de bataille — 30 joueurs (15 par faction)", mode: "bg", perSide: 15, groupSize: 5, zones: ["Bassin d'Arathi", "Gorge des Vents Caverneux", "Œil du Cyclone", "Rivage des Anciens"] },
+  { label: "Champ de bataille — 50 joueurs (25 par faction)", mode: "bg", perSide: 25, groupSize: 5, zones: ["Ashran"] },
+  { label: "Champs de bataille — 80 joueurs (40 par faction)", mode: "bg", perSide: 40, groupSize: 5, zones: ["Colline Meurtrière", "Île des Conquérants", "Joug d'Hiver", "Vallée d'Altérac"] },
+  { label: "Exploration des îles — 6 joueurs (3 par faction)", mode: "bg", perSide: 3, groupSize: 3, zones: ["Exploration des îles"] },
+  { label: "JcJ libre — illimité", mode: "bg", perSide: 0, groupSize: 5, zones: ["JcJ libre"] },
+  { label: "Terrain d'entraînement — une seule faction", mode: "solo", perSide: 10, groupSize: 5, zones: ["Bassin d'Arathi (entraînement)", "Mines d'Éclargent (entraînement)", "La Bataille de Gilnéas (entraînement)"] },
+  { label: "Terrain d'entraînement — arène, une seule faction", mode: "solo", perSide: 3, groupSize: 3, zones: ["Arène 3c3 (entraînement)"] },
+  { label: "Arènes — équipes illimitées", mode: "arene", perSide: 0, groupSize: 2, zones: ["Arène 2c2"] },
+  { label: "", mode: "arene", perSide: 0, groupSize: 3, zones: ["Arène 3c3"] },
+  { label: "", mode: "arene", perSide: 0, groupSize: 5, zones: ["Arène 5c5"] },
 ];
 const PVP_ZONES = {};
-PVP_ZONE_GROUPS.forEach((g) => g.zones.forEach((z) => {PVP_ZONES[z] = { perSide: g.perSide, groupSize: g.groupSize };}));
+PVP_ZONE_GROUPS.forEach((g) => g.zones.forEach((z) => {PVP_ZONES[z] = { mode: g.mode, perSide: g.perSide, groupSize: g.groupSize };}));
 
-// Règle JcJ d'un événement : places par faction (0 = illimité), nb de groupes, soigneurs max par faction.
-// sideTotal : nombre de joueurs du camp (sert seulement en illimité).
-function pvpRule(ev, sideTotal) {
+// Règle JcJ : count = nombre de joueurs concernés (sert pour les modes illimités).
+function pvpRule(ev, count) {
   const z = PVP_ZONES[ev.zone];
+  const mode = z ? z.mode : "bg";
   const perSide = z ? z.perSide : Math.ceil((ev.cap || 0) / 2);
   const groupSize = z ? z.groupSize : Math.min(5, perSide || 5);
-  const groups = perSide ? Math.ceil(perSide / groupSize) : Math.max(1, Math.ceil((sideTotal || 0) / groupSize));
-  return { perSide, groupSize, groups, heals: groups, unlimited: !perSide };
+  const groups = perSide ? Math.ceil(perSide / groupSize) : Math.max(1, Math.ceil((count || 0) / groupSize));
+  return { mode, perSide, groupSize, groups, heals: groups, unlimited: !perSide };
 }
+
+// Royaumes francophones (Europe). « Autre » permet d'en saisir un autre.
+const REALMS_FR = ["Arak-arahm", "Arathi", "Archimonde", "Chants éternels", "Cho'gall", "Confrérie du Thorium", "Conseil des Ombres",
+"Culte de la Rive noire", "Dalaran", "Drek'Thar", "Eitrigg", "Eldre'Thalas", "Elune", "Garona", "Hyjal", "Illidan", "Kael'thas",
+"Khaz Modan", "Kirin Tor", "Krasus", "La Croisade écarlate", "Les Clairvoyants", "Les Sentinelles", "Marécage de Zangar", "Medivh",
+"Naxxramas", "Ner'zhul", "Rashgarroth", "Sargeras", "Sinstralis", "Suramar", "Temple noir", "Throk'Feroth", "Uldaman",
+"Varimathras", "Vol'jin", "Ysondre"];
 
 // helpers -------------------------------------------------
 function isoDate(d) {
@@ -284,6 +299,6 @@ const SEED_EVENTS = [
 ];
 
 Object.assign(window, {
-  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule,
+  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule, REALMS_FR,
   makeSignup, isoDate,
 });

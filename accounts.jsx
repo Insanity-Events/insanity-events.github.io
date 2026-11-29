@@ -122,10 +122,7 @@ function CharacterFields({ value, onChange }) {
           <span className="field-label">Nom du personnage</span>
           <input className="inp" value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nom en jeu" maxLength={24} />
         </label>
-        <label className="field">
-          <span className="field-label">Royaume</span>
-          <input className="inp" value={v.realm || ""} onChange={(e) => set({ realm: e.target.value })} placeholder="Ex : Hyjal" maxLength={40} />
-        </label>
+        <RealmField value={v.realm || ""} onChange={(r) => set({ realm: r })} />
       </div>
       <div className="field">
         <span className="field-label">Faction</span>
@@ -163,6 +160,25 @@ function CharacterFields({ value, onChange }) {
       }
     </>);
 
+}
+
+// Royaume : liste des royaumes francophones, ou saisie libre avec « Autre royaume… »
+function RealmField({ value, onChange }) {
+  const inList = window.REALMS_FR.includes(value);
+  const [other, setOther] = React.useState(!!value && !inList);
+  return (
+    <div className="field">
+      <span className="field-label">Royaume</span>
+      <select className="inp" value={other ? "__autre" : value} onChange={(e) => {
+        if (e.target.value === "__autre") {setOther(true);onChange("");} else
+        {setOther(false);onChange(e.target.value);}
+      }}>
+        <option value="">— Choisir —</option>
+        {window.REALMS_FR.map((r) => <option key={r} value={r}>{r}</option>)}
+        <option value="__autre">Autre royaume…</option>
+      </select>
+      {other && <input className="inp realm-other" value={value} onChange={(e) => onChange(e.target.value)} placeholder="Nom du royaume" maxLength={40} autoFocus />}
+    </div>);
 }
 
 function SpecPicker({ cls, value, onChange, noTank }) {
@@ -290,4 +306,4 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
 
 }
 
-Object.assign(window, { Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });
+Object.assign(window, { RealmField, Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });

@@ -2,7 +2,17 @@
 const { useState: useStateOrg, useMemo: useMemoOrg } = React;
 
 function emptyForm() {
-  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 619, desc: "", zone: "" };
+  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "" };
+}
+
+// regroupe les zones pour la liste déroulante (un libellé vide rejoint le groupe précédent)
+function zoneOptgroups() {
+  const out = [];
+  window.PVP_ZONE_GROUPS.forEach((g) => {
+    if (!g.label && out.length) out[out.length - 1].zones = out[out.length - 1].zones.concat(g.zones);else
+    out.push({ label: g.label, zones: g.zones.slice() });
+  });
+  return out;
 }
 
 function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
@@ -15,7 +25,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
 
   function startEdit(ev) {
     setEditId(ev.id);
-    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "" });
+    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "" });
     if (window.scrollOrgTop) window.scrollOrgTop();
   }
   function reset() {setForm(emptyForm());setEditId(null);}
@@ -23,6 +33,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
   async function submit(e) {
     e.preventDefault();
     if (form.type === "pvp" && !window.PVP_ZONES[form.zone]) return setErr("Choisis une zone JcJ.");
+    if (form.type === "pvp" && window.PVP_ZONES[form.zone].mode === "solo" && !form.faction) return setErr("Choisis la faction de l'entraînement.");
     if (!form.title.trim()) return setErr("Indique un titre.");
     if (!form.date || !form.time) return setErr("Indique la date et l'heure.");
     setErr("");
@@ -82,8 +93,8 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
               setForm((f) => ({ ...f, zone: z, cap: def ? def.perSide * 2 : f.cap, title: !f.title.trim() || window.PVP_ZONES[f.title] ? z : f.title }));
             }}>
                 <option value="">— Choisir une zone —</option>
-                {window.PVP_ZONE_GROUPS.map((g) =>
-              <optgroup key={g.perSide} label={g.perSide ? g.perSide * 2 + " joueurs — " + g.perSide + " par faction" : "Illimité"}>
+                {zoneOptgroups().map((g) =>
+              <optgroup key={g.label} label={g.label}>
                     {g.zones.map((z) => <option key={z} value={z}>{z}</option>)}
                   </optgroup>
               )}
@@ -91,13 +102,31 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
             </label>
           }
 
+          {form.type === "pvp" && window.PVP_ZONES[form.zone] && window.PVP_ZONES[form.zone].mode === "solo" &&
+          <div className="field">
+              <span className="field-label">Faction de l'entraînement</span>
+              <div className="seg">
+                {["Alliance", "Horde"].map((f) =>
+              <button type="button" key={f} className={"seg-btn" + (form.faction === f ? " on" : "")} onClick={() => set("faction", f)}>{f}</button>
+              )}
+              </div>
+            </div>
+          }
+
           <div className="field-row">
-            {form.type === "pvp" ?
+            {form.type === "mythic" ?
+            <div className="field">
+                <span className="field-label">Places</span>
+                <div className="pvp-cap">Illimité<br /><span>Groupes de 5 (1 tank, 1 soigneur, 3 DPS), factions mélangées. Un groupe est ajouté automatiquement quand le précédent est plein.</span></div>
+              </div> :
+            form.type === "pvp" ?
             <div className="field">
                 <span className="field-label">Places</span>
                 <div className="pvp-cap">
                   {window.PVP_ZONES[form.zone] ? (() => {
                   const r = window.pvpRule({ zone: form.zone });
+                  if (r.mode === "arene") return <>Équipes de {r.groupSize} · illimité<br /><span>Factions mélangées · pas de tank · 1 soigneur max par équipe</span></>;
+                  if (r.mode === "solo") return <>{r.perSide} joueurs · {form.faction || "une seule faction"}<br /><span>Contre l'IA · {r.groups} groupe{r.groups > 1 ? "s" : ""} de {r.groupSize} · pas de tank · {r.heals} soigneur{r.heals > 1 ? "s" : ""} max</span></>;
                   if (r.unlimited) return <>Illimité · Horde et Alliance<br /><span>Groupes de {r.groupSize} ajoutés au fil des inscriptions · pas de tank · 1 soigneur par groupe</span></>;
                   return <>{r.perSide * 2} joueurs · {r.perSide} Horde + {r.perSide} Alliance<br /><span>{r.groups} groupe{r.groups > 1 ? "s" : ""} de {r.groupSize} par faction · pas de tank · {r.heals} soigneur{r.heals > 1 ? "s" : ""} max par faction</span></>;
                 })() : <span>Fixé par la zone choisie</span>}
@@ -148,7 +177,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                   <div className="oi-meta">
                     <span>{total}{ev.cap ? `/${ev.cap}` : ""} inscrits</span>
                     {ev.zone && <span className="oi-dot">·</span>}
-                    {ev.zone && <span>{ev.zone}</span>}
+                    {ev.zone && <span>{ev.zone}{ev.faction ? " · " + ev.faction : ""}</span>}
                     {ev.ilvl > 0 && <span className="oi-dot">·</span>}
                     {ev.ilvl > 0 && <span>iLvl {ev.ilvl}</span>}
                   </div>

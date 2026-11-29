@@ -21,7 +21,7 @@ const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le'],
   Parametres: ['cle', 'valeur'],
 };
@@ -37,47 +37,65 @@ const ROLES_JEU = ['tank', 'heal', 'dps'];
 const STATUTS = ['confirmed', 'tentative', 'absent'];
 const FACTIONS = ['Alliance', 'Horde'];
 
-// Zones JcJ : joueurs par faction et taille des groupes.
-// Règle de rôles en JcJ : pas de tank, 1 soigneur par groupe.
+// Zones JcJ.
+//   mode 'bg'    : deux factions face à face, parFaction joueurs chacune (0 = illimité)
+//   mode 'solo'  : terrain d'entraînement, une seule faction choisie à la création
+//   mode 'arene' : équipes de `taille` joueurs, factions mélangées, nombre d'équipes illimité
+// Règle de rôles en JcJ : pas de tank, 1 soigneur par groupe (ou par équipe).
 const ZONES_JCJ = {};
 [
-  [10, 5, ['Goulet des Chanteguerres', 'La Bataille de Gilnéas', "Mines d'Éclargent", 'Pics-Jumeaux', "Ravin d'Abondabîme", 'Rivage Bouillonnant', 'Temple de Kotmogu']],
-  [15, 5, ["Bassin d'Arathi", 'Gorge des Vents Caverneux', 'Œil du Cyclone', 'Rivage des Anciens']],
-  [25, 5, ['Ashran']],
-  [40, 5, ['Colline Meurtrière', 'Île des Conquérants', "Joug d'Hiver", "Vallée d'Altérac"]],
-  [3, 3, ['Exploration des îles']],
-  [0, 5, ['JcJ libre']],   // 0 = illimité
-].forEach(([parFaction, taille, noms]) => noms.forEach((n) => { ZONES_JCJ[n] = { parFaction: parFaction, taille: taille }; }));
+  ['bg', 10, 5, ['Goulet des Chanteguerres', 'La Bataille de Gilnéas', "Mines d'Éclargent", 'Pics-Jumeaux', "Ravin d'Abondabîme", 'Rivage Bouillonnant', 'Temple de Kotmogu']],
+  ['bg', 15, 5, ["Bassin d'Arathi", 'Gorge des Vents Caverneux', 'Œil du Cyclone', 'Rivage des Anciens']],
+  ['bg', 25, 5, ['Ashran']],
+  ['bg', 40, 5, ['Colline Meurtrière', 'Île des Conquérants', "Joug d'Hiver", "Vallée d'Altérac"]],
+  ['bg', 3, 3, ['Exploration des îles']],
+  ['bg', 0, 5, ['JcJ libre']],
+  ['solo', 10, 5, ["Bassin d'Arathi (entraînement)", "Mines d'Éclargent (entraînement)", 'La Bataille de Gilnéas (entraînement)']],
+  ['solo', 3, 3, ['Arène 3c3 (entraînement)']],
+  ['arene', 0, 2, ['Arène 2c2']],
+  ['arene', 0, 3, ['Arène 3c3']],
+  ['arene', 0, 5, ['Arène 5c5']],
+].forEach(([mode, parFaction, taille, noms]) => noms.forEach((n) => { ZONES_JCJ[n] = { mode: mode, parFaction: parFaction, taille: taille }; }));
 
-// parFaction = 0 → illimité ; soigneurs = 1 par groupe (en illimité : 1 par tranche de 5 joueurs du camp)
-function regleJcj_(ev, effectifCamp) {
+// effectif : nombre de joueurs concernés (sert pour les modes illimités)
+function regleJcj_(ev, effectif) {
   const z = ZONES_JCJ[ev.zone];
+  const mode = z ? z.mode : 'bg';
   const parFaction = z ? z.parFaction : Math.ceil((Number(ev.places) || 0) / 2);
   const taille = z ? z.taille : Math.min(5, parFaction || 5);
-  const groupes = parFaction ? Math.ceil(parFaction / taille) : Math.max(1, Math.ceil((effectifCamp || 0) / taille));
-  return { parFaction: parFaction, taille: taille, soigneurs: groupes };
+  const groupes = parFaction ? Math.ceil(parFaction / taille) : Math.max(1, Math.ceil((effectif || 0) / taille));
+  return { mode: mode, parFaction: parFaction, taille: taille, soigneurs: groupes };
+}
+
+function placerCamp_(liste, r) {
+  let titulaires = 0;
+  let soigneurs = 0;
+  liste.forEach((s) => {
+    if ((r.parFaction && titulaires >= r.parFaction) || (s.role === 'heal' && soigneurs >= r.soigneurs)) {
+      s.bench = true;
+    } else {
+      titulaires++;
+      if (s.role === 'heal') soigneurs++;
+    }
+  });
 }
 
 // Titulaires / remplaçants : premier inscrit, premier servi (les « Absent » ne prennent pas de place).
-// En JcJ : par faction, et un soigneur au-delà du quota devient remplaçant.
+// Donjon : groupes ajoutés automatiquement, jamais de remplaçant.
 function marquerRemplacants_(ev, signups) {
   const actifs = signups.filter((s) => s.status !== 'absent').sort((a, b) => a.ordre.localeCompare(b.ordre));
   if (ev.type === 'pvp') {
-    ['Alliance', 'Horde'].forEach((f) => {
-      const camp = actifs.filter((s) => s.faction === f);
-      const r = regleJcj_(ev, camp.length);
-      let titulaires = 0;
-      let soigneurs = 0;
-      camp.forEach((s) => {
-        if ((r.parFaction && titulaires >= r.parFaction) || (s.role === 'heal' && soigneurs >= r.soigneurs)) {
-          s.bench = true;
-        } else {
-          titulaires++;
-          if (s.role === 'heal') soigneurs++;
-        }
+    const mode = (ZONES_JCJ[ev.zone] || { mode: 'bg' }).mode;
+    if (mode === 'arene') {
+      placerCamp_(actifs, regleJcj_(ev, actifs.length));
+    } else {
+      const camps = mode === 'solo' ? [ev.faction] : ['Alliance', 'Horde'];
+      camps.forEach((f) => {
+        const camp = actifs.filter((s) => s.faction === f);
+        placerCamp_(camp, regleJcj_(ev, camp.length));
       });
-    });
-  } else if (ev.cap) {
+    }
+  } else if (ev.type !== 'mythic' && ev.cap) {
     actifs.forEach((s, i) => { if (i >= ev.cap) s.bench = true; });
   }
   signups.forEach((s) => { delete s.ordre; });
@@ -232,6 +250,9 @@ const ACTIONS = {
     const existante = toutes.find((i) => i.evenement_id === ev.id && i.compte_id === moi.id);
 
     if (ev.type === 'pvp' && role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
+    if (ev.type === 'pvp' && ev.faction && (ZONES_JCJ[ev.zone] || {}).mode === 'solo' && perso.faction !== ev.faction) {
+      fail_('Cet entraînement est réservé à la faction ' + ev.faction + ' : choisis un personnage ' + ev.faction + '.');
+    }
 
     // Ordre d'arrivée (pour titulaires / remplaçants) : conservé lors d'une modification,
     // sauf si le joueur revient d'« Absent » ou change de faction en JcJ.
@@ -392,7 +413,8 @@ function etat_(moi) {
     ilvl: Number(e.ilvl) || 0,
     desc: e.description,
     zone: e.zone || '',
-    signups: marquerRemplacants_({ type: e.type, zone: e.zone, places: e.places, cap: Number(e.places) || 0 }, inscriptions
+    faction: e.faction || '',
+    signups: marquerRemplacants_({ type: e.type, zone: e.zone, faction: e.faction, places: e.places, cap: Number(e.places) || 0 }, inscriptions
       .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
       .map((i) => {
         const p = persoParId[i.perso_id];
@@ -510,10 +532,18 @@ function lireEvenement_(d) {
   const type = TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type d\'événement invalide.');
   let places = Math.max(0, Math.min(40, Number(d.cap) || 0));
   let zone = '';
+  let faction = '';
+  if (type === 'mythic') places = 0; // donjon : groupes de 5 ajoutés automatiquement
   if (type === 'pvp') {
     zone = String(d.zone || '');
-    if (!ZONES_JCJ[zone]) fail_('Choisis une zone JcJ.');
-    places = ZONES_JCJ[zone].parFaction * 2;
+    const z = ZONES_JCJ[zone];
+    if (!z) fail_('Choisis une zone JcJ.');
+    if (z.mode === 'solo') {
+      faction = FACTIONS.includes(d.faction) ? d.faction : fail_('Choisis la faction de l\'entraînement (Horde ou Alliance).');
+      places = z.parFaction;
+    } else {
+      places = z.parFaction * 2;
+    }
   }
   return {
     titre: texte_(d.title, 'Titre', 1, 64),
@@ -524,6 +554,7 @@ function lireEvenement_(d) {
     ilvl: String(Math.max(0, Math.min(999, Number(d.ilvl) || 0))),
     description: String(d.desc || '').slice(0, 400),
     zone: zone,
+    faction: faction,
   };
 }
 
