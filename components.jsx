@@ -235,10 +235,11 @@ function GroupMember({ s, edit, max, allowNew, onMove }) {
 }
 
 // Barre d'outils de l'organisateur
-function GroupToolbar({ edit, setEdit, hasManual, onReset, busy }) {
+function GroupToolbar({ edit, setEdit, hasManual, onReset, busy, children }) {
   return (
     <div className="group-toolbar">
       <button type="button" className={"oi-btn" + (edit ? " on" : "")} onClick={() => setEdit(!edit)}>{edit ? "Terminer" : "Modifier les groupes"}</button>
+      {children}
       {edit && hasManual && <button type="button" className="oi-btn" disabled={busy} onClick={onReset}>Tout remettre en automatique</button>}
       {edit && <span className="gt-hint">Choisis le groupe de chaque personnage. « Auto » le laisse placer automatiquement. 📌 = placé à la main.</span>}
     </div>);
@@ -294,7 +295,9 @@ function PvpRoster({ event, canManage, groupActions }) {
     <div className="roster">
       <div className="pvp-rule">{rule}</div>
       {canManage && groupActions &&
-      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={event.signups.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)} />}
+      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={event.signups.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
+        <ManualAddButton event={event} actions={groupActions} />
+      </GroupToolbar>}
       <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
         {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} />)}
       </div>
@@ -381,7 +384,9 @@ function DungeonRoster({ event, canManage, groupActions }) {
     <div className="roster">
       <div className="pvp-rule">Groupes de 5 : 1 tank, 1 soigneur, 3 DPS · factions mélangées · un groupe est ajouté automatiquement quand le précédent est plein</div>
       {canManage && groupActions &&
-      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={list.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)} />}
+      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={list.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
+        <ManualAddButton event={event} actions={groupActions} />
+      </GroupToolbar>}
       <div className="dungeon-groups">
         {groups.map((g, i) => {
           const c = (role) => g.members.filter((m) => m.role === role).length;
@@ -421,6 +426,7 @@ function RosterView({ event, canManage, groupActions }) {
   const absents = event.signups.filter((s) => s.status === "absent");
   return (
     <div className="roster">
+      {canManage && groupActions && <div className="group-toolbar"><ManualAddButton event={event} actions={groupActions} /></div>}
       <div className="roster-grid">
         {roles.map((r) => <RosterColumn key={r} role={r} signups={byRole[r]} />)}
       </div>
@@ -722,18 +728,29 @@ function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
     </window.Modal>);
 }
 
+function ManualAddButton({ event, actions }) {
+  const [form, setForm] = useState(null);
+  if (!actions || !actions.saveManual) return null;
+  return (
+    <>
+      <button type="button" className="oi-btn" onClick={() => setForm(emptyManual(event))}>+ Ajouter un joueur manuellement</button>
+      {form && <ManualPlayerModal event={event} initial={form} busy={actions.busy} onClose={() => setForm(null)}
+      onSave={(v) => actions.saveManual(event.id, v)} />}
+    </>);
+}
+
 function ManualPlayers({ event, actions }) {
   const [form, setForm] = useState(null);
   const [err, setErr] = useState("");
   const list = event.signups.filter((s) => s.manual);
+  if (list.length === 0) return null;
   const edit = (s) => setForm({ id: s.id, name: s.pseudo, realm: s.realm, faction: s.faction, cls: s.cls, spec: s.spec, status: s.status, comment: s.comment || "" });
   return (
     <div className="manual-box">
       <div className="manual-head">
-        <button type="button" className="oi-btn" onClick={() => {setErr("");setForm(emptyManual(event));}}>+ Ajouter un joueur manuellement</button>
-        {list.length > 0 && <span className="gt-hint">{list.length} joueur{list.length > 1 ? "s" : ""} sans compte</span>}
+        <span className="absent-label">Joueurs sans compte ({list.length})</span>
       </div>
-      {list.length > 0 &&
+      {
       <div className="manual-list">
           {list.map((s) =>
         <div key={s.id} className="manual-item">
@@ -754,7 +771,7 @@ function ManualPlayers({ event, actions }) {
 }
 
 Object.assign(window, {
-  ManualPlayers,
+  ManualPlayers, ManualAddButton,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });
