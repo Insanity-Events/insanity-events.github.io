@@ -48,6 +48,8 @@ function App() {
   const [busy, setBusy] = uS(false);
   const [showAccount, setShowAccount] = uS(false);
   const [showLogin, setShowLogin] = uS(false);
+  const [weakPwd, setWeakPwd] = uS(false);
+  const [accountPwd, setAccountPwd] = uS(false);
   const [view, setView] = uS("member");
   const [month, setMonth] = uS(() => {const d = new Date();return new Date(d.getFullYear(), d.getMonth(), 1);});
   const [selId, setSelId] = uS(null);
@@ -114,12 +116,13 @@ function App() {
 
   // ---- actions ----
   async function auth(mode, nom, code) {
-    await act(mode === "creer" ? "creerCompte" : "connexion", { nom, code });
+    const data = await act(mode === "creer" ? "creerCompte" : "connexion", { nom, motDePasse: code });
     setShowLogin(false);
+    setWeakPwd(!!data.motDePasseFaible);
   }
   async function logout() {
     try {await act("deconnexion");} catch (e) {}
-    setToken("");setMe(null);setComptes([]);setShowAccount(false);setView("member");
+    setToken("");setMe(null);setComptes([]);setShowAccount(false);setView("member");setWeakPwd(false);
   }
   const submitSignup = (ev, data) => act("inscrire", { evenementId: ev.id, ...data });
   const withdraw = (ev) => act("desinscrire", { evenementId: ev.id });
@@ -133,11 +136,11 @@ function App() {
   const updateEvent = (id, payload) => act("modifierEvenement", { id, evenement: payload });
   const deleteEvent = (id) => act("supprimerEvenement", { id });
   const setRole = (compteId, role) => act("changerRole", { compteId, role });
-  const resetCode = (compteId) => act("reinitialiserCode", { compteId });
+  const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
   const deleteAccount = (compteId) => act("supprimerCompte", { compteId });
   const editSignup = (inscriptionId, payload) => act("modifierInscription", { inscriptionId, ...payload });
   const saveSettings = (nom, sousTitre) => act("sauverParametres", { nom, sousTitre });
-  const changeCode = (ancien, nouveau) => act("changerCode", { ancien, nouveau });
+  async function changeCode(ancien, nouveau) {await act("changerMotDePasse", { ancien, nouveau });setWeakPwd(false);}
 
   const themeVars = THEMES[t.theme] || THEMES.Nocturne;
   const rootStyle = { ...themeVars, "--gold": t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont };
@@ -161,13 +164,19 @@ function App() {
           </nav> :
         <div style={{ marginLeft: "auto" }}></div>}
         {me ?
-        <button className="acc-chip" onClick={() => setShowAccount(true)} title="Mon compte et mes personnages">
+        <button className="acc-chip" onClick={() => {setAccountPwd(false);setShowAccount(true);}} title="Mon compte et mes personnages">
             <span className="acc-avatar">{me.nom.slice(0, 1).toUpperCase()}</span>
             <span className="acc-chip-text"><span className="acc-chip-name">{me.nom}</span><span className="acc-chip-sub">{me.characters.length} perso{me.characters.length > 1 ? "s" : ""}</span></span>
           </button> :
         <button className="reset-btn login-btn" onClick={() => setShowLogin(true)}>Créer un compte / Se connecter</button>}
       </header>
 
+      {weakPwd && me &&
+      <div className="banner-warn">
+          Ton mot de passe ne respecte plus les règles de sécurité (8 caractères, lettres et chiffres). Choisis-en un nouveau.
+          <button className="oi-btn" onClick={() => {setAccountPwd(true);setShowAccount(true);}}>Changer maintenant</button>
+        </div>
+      }
       {loadErr && <div className="banner-err">{loadErr} <button className="oi-btn" onClick={refresh}>Réessayer</button></div>}
       {!loaded ? <div className="loading">Chargement du planning…</div> :
 
@@ -214,7 +223,7 @@ function App() {
       }
       {showAccount && me &&
       <window.AccountModal me={me} busy={busy} onClose={() => setShowAccount(false)}
-      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} />
+      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} startPwd={accountPwd} />
       }
 
       <TweaksPanel>

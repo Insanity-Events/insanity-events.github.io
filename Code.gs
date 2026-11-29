@@ -37,6 +37,11 @@ const ROLES_JEU = ['tank', 'heal', 'dps'];
 const STATUTS = ['confirmed', 'tentative', 'absent'];
 const FACTIONS = ['Alliance', 'Horde'];
 
+// Sécurité des mots de passe
+const ITERATIONS_HACHAGE = 2000;   // hachage SHA-256 répété (ralentit les attaques par force brute)
+const ESSAIS_MAX = 5;              // essais ratés avant verrouillage temporaire
+const DUREE_VERROU_S = 15 * 60;    // durée du verrouillage, en secondes
+
 // ───────────────────────── Entrées HTTP ─────────────────────────
 
 function doGet(e) {
@@ -97,22 +102,19 @@ const ACTIONS = {
 
   creerCompte(req) {
     const nom = texte_(req.nom, 'Nom de compte', 2, 24);
-    const code = String(req.code || '');
-    if (code.length < 4) fail_('Le code secret doit faire au moins 4 caractères.');
-    if (code.length > 64) fail_('Le code secret est trop long.');
+    const mdp = String(req.motDePasse || req.code || '');
+    validerMdp_(mdp, nom);
     const comptes = rows_('Comptes');
     const cle = nom.toLowerCase();
     if (comptes.some((c) => c.nom_cle === cle)) fail_('Ce nom de compte est déjà pris. Si c\'est le tien, utilise « J\'ai déjà un compte ».');
-    const sel = Utilities.getUuid();
     const compte = {
       id: newId_('c_'),
       nom: nom,
       nom_cle: cle,
-      sel: sel,
-      empreinte: hash_(sel, code),
       role: comptes.length === 0 ? 'admin' : 'membre',
       cree_le: maintenant_(),
     };
+    definirMdp_(compte, mdp);
     insert_('Comptes', compte);
     const jeton = nouvelleSession_(compte.id);
     return Object.assign({ jeton: jeton }, etat_(compte));
@@ -120,14 +122,26 @@ const ACTIONS = {
 
   connexion(req) {
     const cle = String(req.nom || '').trim().toLowerCase();
-    const code = String(req.code || '');
+    const mdp = String(req.motDePasse || req.code || '');
+    const cache = CacheService.getScriptCache();
+    const cleEchecs = 'echecs_' + cle;
+    const echecs = Number(cache.get(cleEchecs) || 0);
+    if (echecs >= ESSAIS_MAX) fail_('Trop de tentatives ratées. Réessaie dans 15 minutes.');
     const compte = rows_('Comptes').find((c) => c.nom_cle === cle);
-    if (!compte || hash_(compte.sel, code) !== compte.empreinte) {
+    if (!compte || !verifierMdp_(compte, mdp)) {
+      cache.put(cleEchecs, String(echecs + 1), DUREE_VERROU_S);
       Utilities.sleep(800);
-      fail_('Nom de compte ou code secret incorrect.');
+      const restants = ESSAIS_MAX - echecs - 1;
+      fail_('Nom de compte ou mot de passe incorrect.' + (restants > 0 && restants <= 2 ? ' Encore ' + restants + ' essai' + (restants > 1 ? 's' : '') + ' avant blocage temporaire.' : ''));
+    }
+    cache.remove(cleEchecs);
+    // ancien format de hachage → mise à niveau transparente
+    if (compte.empreinte.indexOf('v2$') !== 0) {
+      definirMdp_(compte, mdp);
+      update_('Comptes', compte._row, compte);
     }
     const jeton = nouvelleSession_(compte.id);
-    return Object.assign({ jeton: jeton }, etat_(compte));
+    return Object.assign({ jeton: jeton, motDePasseFaible: mdpFaible_(mdp, compte.nom) }, etat_(compte));
   },
 
   deconnexion(req) {
@@ -214,31 +228,29 @@ const ACTIONS = {
     return etat_(moi);
   },
 
-  changerCode(req) {
+  changerMotDePasse(req) {
     const moi = exigeCompte_(req);
-    if (hash_(moi.sel, String(req.ancien || '')) !== moi.empreinte) fail_('Code actuel incorrect.');
-    const code = String(req.nouveau || '');
-    if (code.length < 4) fail_('Le nouveau code doit faire au moins 4 caractères.');
-    if (code.length > 64) fail_('Le nouveau code est trop long.');
-    moi.sel = Utilities.getUuid();
-    moi.empreinte = hash_(moi.sel, code);
+    if (!verifierMdp_(moi, String(req.ancien || ''))) fail_('Mot de passe actuel incorrect.');
+    const mdp = String(req.nouveau || '');
+    validerMdp_(mdp, moi.nom);
+    definirMdp_(moi, mdp);
     update_('Comptes', moi._row, moi);
+    // déconnecte les autres appareils, garde la session courante
+    remove_('Sessions', rows_('Sessions').filter((x) => x.compte_id === moi.id && x.jeton !== req.jeton));
     return etat_(moi);
   },
 
-  reinitialiserCode(req) {
+  reinitialiserMotDePasse(req) {
     const moi = exigeRole_(req, ['admin']);
-    if (req.compteId === moi.id) fail_('Utilise « Changer mon code » pour ton propre compte.');
+    if (req.compteId === moi.id) fail_('Utilise « Changer mon mot de passe » pour ton propre compte.');
     const cible = rows_('Comptes').find((c) => c.id === req.compteId);
     if (!cible) fail_('Compte introuvable.');
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    for (let i = 0; i < 6; i++) code += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-    cible.sel = Utilities.getUuid();
-    cible.empreinte = hash_(cible.sel, code);
+    const mdp = mdpTemporaire_();
+    definirMdp_(cible, mdp);
     update_('Comptes', cible._row, cible);
     remove_('Sessions', rows_('Sessions').filter((x) => x.compte_id === cible.id));
-    return Object.assign({ codeTemporaire: code }, etat_(moi));
+    CacheService.getScriptCache().remove('echecs_' + cible.nom_cle);
+    return Object.assign({ motDePasseTemporaire: mdp }, etat_(moi));
   },
 
   supprimerCompte(req) {
@@ -444,9 +456,52 @@ function texte_(v, libelle, min, max) {
   return s;
 }
 
-function hash_(sel, code) {
-  const octets = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sel + '|' + code, Utilities.Charset.UTF_8);
+// Ancien format (un seul SHA-256) : seulement relu pour les comptes créés avant la v3.
+function hashV1_(sel, mdp) {
+  const octets = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sel + '|' + mdp, Utilities.Charset.UTF_8);
   return Utilities.base64Encode(octets);
+}
+
+// Format actuel : "v2$<itérations>$<base64>" — SHA-256 répété, salé par compte.
+function hashV2_(sel, mdp, iterations) {
+  const depart = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sel + '|' + mdp, Utilities.Charset.UTF_8);
+  let h = depart;
+  for (let i = 0; i < iterations; i++) {
+    h = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h.concat(depart));
+  }
+  return 'v2$' + iterations + '$' + Utilities.base64Encode(h);
+}
+
+function verifierMdp_(compte, mdp) {
+  const e = String(compte.empreinte || '');
+  if (e.indexOf('v2$') === 0) return hashV2_(compte.sel, mdp, Number(e.split('$')[1])) === e;
+  return hashV1_(compte.sel, mdp) === e;
+}
+
+function definirMdp_(compte, mdp) {
+  compte.sel = Utilities.getUuid();
+  compte.empreinte = hashV2_(compte.sel, mdp, ITERATIONS_HACHAGE);
+}
+
+function validerMdp_(mdp, nom) {
+  if (mdp.length < 8) fail_('Le mot de passe doit faire au moins 8 caractères.');
+  if (mdp.length > 128) fail_('Le mot de passe est trop long (128 caractères maximum).');
+  if (!/[a-zA-Z\u00C0-\u024F]/.test(mdp) || !/[0-9]/.test(mdp)) fail_('Le mot de passe doit contenir au moins une lettre et un chiffre.');
+  if (nom && mdp.toLowerCase().indexOf(String(nom).toLowerCase()) !== -1) fail_('Le mot de passe ne doit pas contenir ton nom de compte.');
+}
+
+function mdpFaible_(mdp, nom) {
+  try { validerMdp_(mdp, nom); return false; } catch (e) { return true; }
+}
+
+function mdpTemporaire_() {
+  const lettres = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+  const chiffres = '23456789';
+  const tous = lettres + chiffres;
+  let m = '';
+  for (let i = 0; i < 12; i++) m += tous.charAt(Math.floor(Math.random() * tous.length));
+  // garantit au moins un chiffre et une lettre
+  return chiffres.charAt(Math.floor(Math.random() * chiffres.length)) + m.slice(1, 11) + lettres.charAt(Math.floor(Math.random() * lettres.length));
 }
 
 function newId_(prefixe) {

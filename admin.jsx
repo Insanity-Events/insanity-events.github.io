@@ -115,16 +115,16 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
   const [err, setErr] = React.useState("");
   const [filtre, setFiltre] = React.useState("");
   const [open, setOpen] = React.useState(null);
-  const [reset, setReset] = React.useState(null); // {nom, code}
+  const [reset, setReset] = React.useState(null); // {nom, mdp}
 
   const liste = comptes.
   filter((c) => !filtre || (c.nom + " " + c.persos.map((p) => p.name).join(" ")).toLowerCase().includes(filtre.toLowerCase())).
   sort((a, b) => a.nom.localeCompare(b.nom));
 
   async function doReset(c) {
-    if (!confirm("Générer un nouveau code temporaire pour « " + c.nom + " » ? Son code actuel ne fonctionnera plus.")) return;
+    if (!confirm("Générer un mot de passe temporaire pour « " + c.nom + " » ? Son mot de passe actuel ne fonctionnera plus et il sera déconnecté partout.")) return;
     setErr("");
-    try {const d = await onResetCode(c.id);setReset({ nom: c.nom, code: d.codeTemporaire });} catch (ex) {setErr(ex.message);}
+    try {const d = await onResetCode(c.id);setReset({ nom: c.nom, mdp: d.motDePasseTemporaire });} catch (ex) {setErr(ex.message);}
   }
   async function doDelete(c) {
     if (!confirm("Supprimer définitivement le compte « " + c.nom + " », ses " + c.persos.length + " personnage(s) et ses " + c.inscriptions + " inscription(s) ? C'est irréversible.")) return;
@@ -145,8 +145,8 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
       </p>
       {reset &&
       <div className="reset-box">
-          <div>Nouveau code temporaire pour <strong>{reset.nom}</strong> : <code className="reset-code">{reset.code}</code></div>
-          <div className="reset-hint">Transmets-le-lui (Discord, message privé). Il pourra le changer dans « Mon compte → Changer mon code ».</div>
+          <div>Mot de passe temporaire pour <strong>{reset.nom}</strong> : <code className="reset-code">{reset.mdp}</code></div>
+          <div className="reset-hint">Transmets-le-lui en message privé. Il devra le remplacer dans « Mon compte → Changer mon mot de passe » (le site le lui proposera à la connexion).</div>
           <button className="oi-btn" onClick={() => setReset(null)}>OK</button>
         </div>
       }
@@ -176,7 +176,7 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
                   </select>
                 </span>
                 <span className="ac-actions">
-                  {!self && <button className="oi-btn" disabled={busy} onClick={() => doReset(c)}>Code</button>}
+                  {!self && <button className="oi-btn" disabled={busy} onClick={() => doReset(c)} title="Réinitialiser le mot de passe">Mot de passe</button>}
                   {!self && <button className="oi-btn danger" disabled={busy} onClick={() => doDelete(c)}>Suppr.</button>}
                 </span>
               </div>

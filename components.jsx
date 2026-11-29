@@ -185,7 +185,7 @@ function SignupForm({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw })
       <div className="signup">
         <div className="su-head"><span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>S'inscrire à l'événement</span></div>
         <window.AuthBox onAuth={onAuth} busy={busy}
-        intro="Première inscription ? Choisis un nom de compte et un code : tu pourras ensuite t'inscrire avec n'importe lequel de tes personnages et modifier tes inscriptions." />
+        intro="Première inscription ? Choisis un nom de compte et un mot de passe : tu pourras ensuite t'inscrire avec n'importe lequel de tes personnages et modifier tes inscriptions." />
       </div>);
   }
   const k = event.id + "|" + (mySignup ? mySignup.id + mySignup.charId + mySignup.spec + mySignup.status : "none") + "|" + me.characters.length;

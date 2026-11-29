@@ -26,43 +26,85 @@ const LS_HAS_ACCOUNT = "wow_has_account_v1";
 function hasHadAccount() {try {return !!localStorage.getItem(LS_HAS_ACCOUNT);} catch (e) {return false;}}
 function markHasAccount() {try {localStorage.setItem(LS_HAS_ACCOUNT, "1");} catch (e) {}}
 
+function passwordProblem(mdp, nom) {
+  if (mdp.length < 8) return "Le mot de passe doit faire au moins 8 caractères.";
+  if (!/[a-zA-Z\u00C0-\u024F]/.test(mdp) || !/[0-9]/.test(mdp)) return "Le mot de passe doit contenir au moins une lettre et un chiffre.";
+  if (nom && mdp.toLowerCase().includes(nom.toLowerCase())) return "Le mot de passe ne doit pas contenir ton nom de compte.";
+  return "";
+}
+
+function PasswordInput({ value, onChange, autoComplete, placeholder }) {
+  const [show, setShow] = React.useState(false);
+  return (
+    <div className="pwd-wrap">
+      <input className="inp" type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)}
+      autoComplete={autoComplete} placeholder={placeholder} maxLength={128} />
+      <button type="button" className="pwd-eye" onClick={() => setShow(!show)} aria-label={show ? "Masquer le mot de passe" : "Afficher le mot de passe"}>{show ? "Masquer" : "Afficher"}</button>
+    </div>);
+}
+
+function PasswordRules({ mdp, nom }) {
+  const rules = [
+  [mdp.length >= 8, "8 caractères minimum"],
+  [/[a-zA-Z\u00C0-\u024F]/.test(mdp) && /[0-9]/.test(mdp), "au moins une lettre et un chiffre"],
+  [!nom || !mdp || !mdp.toLowerCase().includes(nom.toLowerCase()), "ne contient pas le nom de compte"]];
+  return (
+    <ul className="pwd-rules">
+      {rules.map(([ok, label]) => <li key={label} className={ok ? "ok" : ""}>{ok ? "✓" : "•"} {label}</li>)}
+    </ul>);
+}
+
 function AuthBox({ onAuth, busy, intro }) {
   const [mode, setMode] = React.useState(() => hasHadAccount() ? "connexion" : "creer");
   const [nom, setNom] = React.useState("");
-  const [code, setCode] = React.useState("");
+  const [mdp, setMdp] = React.useState("");
+  const [mdp2, setMdp2] = React.useState("");
   const [err, setErr] = React.useState("");
+  const creer = mode === "creer";
 
   async function submit(e) {
     e.preventDefault();
     if (nom.trim().length < 2) return setErr("Indique un nom de compte (2 caractères minimum).");
-    if (code.length < 4) return setErr("Le code secret doit faire au moins 4 caractères.");
+    if (creer) {
+      const pb = passwordProblem(mdp, nom.trim());
+      if (pb) return setErr(pb);
+      if (mdp !== mdp2) return setErr("Les deux mots de passe ne correspondent pas.");
+    } else if (!mdp) return setErr("Indique ton mot de passe.");
     setErr("");
-    try {await onAuth(mode, nom.trim(), code);} catch (ex) {setErr(ex.message);}
+    try {await onAuth(mode, nom.trim(), mdp);} catch (ex) {setErr(ex.message);}
   }
 
   return (
     <form className="authbox" onSubmit={submit}>
       {intro && <p className="auth-intro">{intro}</p>}
       <div className="seg" style={{ marginBottom: 16 }}>
-        <button type="button" className={"seg-btn" + (mode === "creer" ? " on" : "")} onClick={() => setMode("creer")}>Nouveau compte</button>
-        <button type="button" className={"seg-btn" + (mode === "connexion" ? " on" : "")} onClick={() => setMode("connexion")}>J'ai déjà un compte</button>
+        <button type="button" className={"seg-btn" + (creer ? " on" : "")} onClick={() => {setMode("creer");setErr("");}}>Nouveau compte</button>
+        <button type="button" className={"seg-btn" + (!creer ? " on" : "")} onClick={() => {setMode("connexion");setErr("");}}>J'ai déjà un compte</button>
       </div>
       <label className="field">
         <span className="field-label">Nom de compte</span>
         <input className="inp" value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Ex : ton BattleTag ou ton pseudo Discord" maxLength={24} autoComplete="username" />
       </label>
       <label className="field">
-        <span className="field-label">Code secret</span>
-        <input className="inp" type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="4 caractères minimum" maxLength={64}
-        autoComplete={mode === "creer" ? "new-password" : "current-password"} />
+        <span className="field-label">Mot de passe</span>
+        <PasswordInput value={mdp} onChange={setMdp} autoComplete={creer ? "new-password" : "current-password"} placeholder={creer ? "8 caractères minimum" : ""} />
       </label>
+      {creer &&
+      <>
+          <PasswordRules mdp={mdp} nom={nom.trim()} />
+          <label className="field">
+            <span className="field-label">Confirme le mot de passe</span>
+            <PasswordInput value={mdp2} onChange={setMdp2} autoComplete="new-password" />
+          </label>
+        </>
+      }
       <p className="auth-hint">
-        {mode === "creer" ?
-        "Une seule fois : ce navigateur se souviendra de toi. Le code sert seulement si tu changes d'appareil." :
-        "Utilise le nom et le code choisis à la création du compte."}
+        {creer ?
+        "Une seule fois : ce navigateur se souviendra de toi. Le mot de passe sert si tu changes d'appareil." :
+        "Mot de passe oublié ? Demande à un administrateur de le réinitialiser."}
       </p>
       {err && <div className="form-err">{err}</div>}
-      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Patiente…" : mode === "creer" ? "Créer mon compte" : "Me connecter"}</button>
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Patiente…" : creer ? "Créer mon compte" : "Me connecter"}</button>
     </form>);
 
 }
@@ -143,16 +185,18 @@ function validateCharacter(c) {
 function emptyCharacter() {return { name: "", faction: "Alliance", race: "", cls: "", spec: "" };}
 
 // ---- Fenêtre « Mon compte » : personnages + déconnexion ----
-function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode }) {
+function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd }) {
   const [edit, setEdit] = React.useState(null); // null | personnage en cours d'édition
   const [err, setErr] = React.useState("");
-  const [pwd, setPwd] = React.useState(null); // null | {ancien, nouveau}
+  const [pwd, setPwd] = React.useState(startPwd ? { ancien: "", nouveau: "", confirm: "" } : null);
   const [pwdMsg, setPwdMsg] = React.useState("");
 
   async function savePwd(e) {
     e.preventDefault();
-    if (pwd.nouveau.length < 4) return setPwdMsg("Le nouveau code doit faire au moins 4 caractères.");
-    try {await onChangeCode(pwd.ancien, pwd.nouveau);setPwd(null);setPwdMsg("Code modifié.");} catch (ex) {setPwdMsg(ex.message);}
+    const pb = passwordProblem(pwd.nouveau, me.nom);
+    if (pb) return setPwdMsg(pb);
+    if (pwd.nouveau !== pwd.confirm) return setPwdMsg("Les deux mots de passe ne correspondent pas.");
+    try {await onChangeCode(pwd.ancien, pwd.nouveau);setPwd(null);setPwdMsg("Mot de passe modifié.");} catch (ex) {setPwdMsg(ex.message);}
   }
 
   async function save(e) {
@@ -208,28 +252,31 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
           {err && <div className="form-err" style={{ marginTop: 12 }}>{err}</div>}
 
           <div className="acc-section-head" style={{ marginTop: 22 }}>
-            <span className="field-label">Code secret</span>
-            {!pwd && <button className="oi-btn" onClick={() => {setPwd({ ancien: "", nouveau: "" });setPwdMsg("");}}>Changer mon code</button>}
+            <span className="field-label">Mot de passe</span>
+            {!pwd && <button className="oi-btn" onClick={() => {setPwd({ ancien: "", nouveau: "", confirm: "" });setPwdMsg("");}}>Changer mon mot de passe</button>}
           </div>
           {pwd &&
         <form onSubmit={savePwd}>
-              <div className="field-row">
-                <label className="field">
-                  <span className="field-label">Code actuel (ou temporaire)</span>
-                  <input className="inp" type="password" value={pwd.ancien} onChange={(e) => setPwd({ ...pwd, ancien: e.target.value })} autoComplete="current-password" />
-                </label>
-                <label className="field">
-                  <span className="field-label">Nouveau code</span>
-                  <input className="inp" type="password" value={pwd.nouveau} onChange={(e) => setPwd({ ...pwd, nouveau: e.target.value })} autoComplete="new-password" />
-                </label>
-              </div>
+              <label className="field">
+                <span className="field-label">Mot de passe actuel (ou temporaire)</span>
+                <PasswordInput value={pwd.ancien} onChange={(v) => setPwd({ ...pwd, ancien: v })} autoComplete="current-password" />
+              </label>
+              <label className="field">
+                <span className="field-label">Nouveau mot de passe</span>
+                <PasswordInput value={pwd.nouveau} onChange={(v) => setPwd({ ...pwd, nouveau: v })} autoComplete="new-password" />
+              </label>
+              <PasswordRules mdp={pwd.nouveau} nom={me.nom} />
+              <label className="field">
+                <span className="field-label">Confirme le nouveau mot de passe</span>
+                <PasswordInput value={pwd.confirm} onChange={(v) => setPwd({ ...pwd, confirm: v })} autoComplete="new-password" />
+              </label>
               <div className="modal-actions">
                 <button type="button" className="oi-btn" onClick={() => {setPwd(null);setPwdMsg("");}}>Annuler</button>
                 <button type="submit" className="btn-primary" disabled={busy}>Enregistrer</button>
               </div>
             </form>
         }
-          {pwdMsg && <div className={pwdMsg === "Code modifié." ? "form-ok" : "form-err"} style={{ marginTop: 10 }}>{pwdMsg}</div>}
+          {pwdMsg && <div className={pwdMsg === "Mot de passe modifié." ? "form-ok" : "form-err"} style={{ marginTop: 10 }}>{pwdMsg}</div>}
         </>
       }
     </Modal>);
