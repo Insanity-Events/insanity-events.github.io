@@ -1,0 +1,1 @@
+# insanity-events.github.io
