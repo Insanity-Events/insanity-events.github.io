@@ -164,7 +164,7 @@ function App() {
             {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Administration</button>}
           </nav> :
         <div style={{ marginLeft: "auto" }}></div>}
-        {me ?
+        {!me ? null : me ?
         <button className="acc-chip" onClick={() => {setAccountPwd(false);setShowAccount(true);}} title="Mon compte et mes personnages">
             <span className="acc-avatar">{me.nom.slice(0, 1).toUpperCase()}</span>
             <span className="acc-chip-text"><span className="acc-chip-name">{me.nom}</span><span className="acc-chip-sub">{me.characters.length} perso{me.characters.length > 1 ? "s" : ""}</span></span>
@@ -179,7 +179,16 @@ function App() {
         </div>
       }
       {loadErr && <div className="banner-err">{loadErr} <button className="oi-btn" onClick={refresh}>Réessayer</button></div>}
-      {!loaded ? <div className="loading">Chargement du planning…</div> :
+      {!loaded ? <div className="loading">Chargement…</div> :
+
+      !me ?
+      <main className="gate">
+          <div className="gate-card">
+            <h1 className="gate-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Accès réservé aux membres</h1>
+            <p className="gate-text">Connecte-toi ou crée ton compte pour voir le planning des événements et t'inscrire.</p>
+            <window.AuthBox onAuth={auth} busy={busy} />
+          </div>
+        </main> :
 
       view === "organizer" && allowed.includes("organizer") ?
       <main className="organizer-main">

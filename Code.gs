@@ -416,6 +416,8 @@ const ACTIONS = {
 // ───────────────────────── État renvoyé à la page ─────────────────────────
 
 function etat_(moi) {
+  // Rien n'est visible sans compte : seuls le nom et le sous-titre du site sont renvoyés.
+  if (!moi) return { events: [], me: null, site: parametresSite_() };
   const persos = rows_('Personnages');
   const persoParId = {};
   persos.forEach((p) => { persoParId[p.id] = p; });
@@ -488,11 +490,15 @@ function etat_(moi) {
       }));
     }
   }
-  const params = Object.assign({}, PARAMETRES_DEFAUT);
-  rows_('Parametres').forEach((p) => { params[p.cle] = p.valeur; });
-  const res = { events: evenements, me: me, site: { nom: params.nom_site, sousTitre: params.sous_titre } };
+  const res = { events: evenements, me: me, site: parametresSite_() };
   if (comptes) res.comptes = comptes;
   return res;
+}
+
+function parametresSite_() {
+  const params = Object.assign({}, PARAMETRES_DEFAUT);
+  rows_('Parametres').forEach((p) => { params[p.cle] = p.valeur; });
+  return { nom: params.nom_site, sousTitre: params.sous_titre };
 }
 
 function persoPublic_(p) {
