@@ -138,7 +138,7 @@ const EVENT_TYPES = {
   raid: { label: "Raid", color: "#C9A227", accent: "#E7C44D" },
   mythic: { label: "Donjon", color: "#A371F7", accent: "#C19BFF" },
   pvp: { label: "JcJ", color: "#E5484D", accent: "#FF6B6F" },
-  social: { label: "Social / RP", color: "#3FB6A8", accent: "#5FD6C8" },
+  social: { label: "Autre événement", color: "#3FB6A8", accent: "#5FD6C8" },
 };
 
 const STATUSES = {

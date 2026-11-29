@@ -379,6 +379,28 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 .inv-sides.single{grid-template-columns:1fr;}
 .dungeon-groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;}
 .pvp-group.complete{border-color:#3FB95055;}
+
+/* ---------- statistiques détaillées, rappel organisateur ---------- */
+.stat-value.sm{font-size:19px;line-height:1.25;}
+.stat-value small{font-size:14px;color:var(--muted);font-weight:600;}
+.type-last{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;}
+.type-last-item{border:1px solid;border-radius:var(--radius);padding:12px 14px;background:var(--bg2);display:flex;flex-direction:column;gap:5px;align-items:flex-start;}
+.tl-date{font-weight:700;font-size:15px;}
+.tl-sub{font-size:12.5px;color:var(--muted);}
+.st-row{grid-template-columns:minmax(190px,1.5fr) 1.2fr 80px 90px 120px 140px 80px 80px;}
+.sp-row{grid-template-columns:minmax(170px,1.3fr) 110px 1.3fr 65px 70px 85px 60px 140px;}
+.recent-warn{border:1px solid var(--border2);background:var(--surface2);border-radius:10px;padding:11px 13px;margin-bottom:16px;font-size:13px;}
+.recent-warn.warn{border-color:#D9A40688;}
+.rw-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;}
+.rw-item{display:grid;grid-template-columns:62px 1fr auto;gap:8px;padding:3px 0;color:var(--muted);}
+.rw-item.same{color:#f0c75a;}
+.rw-date{font-family:var(--font-mono);font-size:12px;}
+.rw-name{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rw-item.same .rw-name{color:#f0c75a;font-weight:600;}
+.rw-gap{font-size:12px;}
+.rw-alert{margin-top:6px;color:#f0c75a;font-weight:600;}
+@media (max-width:1180px){.sp-row{grid-template-columns:1fr 1fr;}}
+@media (max-width:640px){.sp-row{grid-template-columns:1fr;}}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -390,14 +412,14 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=6"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=6"></script>
-<script type="text/babel" src="data.jsx?v=6"></script>
-<script type="text/babel" src="components.jsx?v=6"></script>
-<script type="text/babel" src="accounts.jsx?v=6"></script>
-<script type="text/babel" src="admin.jsx?v=6"></script>
-<script type="text/babel" src="stats.jsx?v=6"></script>
-<script type="text/babel" src="organizer.jsx?v=6"></script>
-<script type="text/babel" src="app.jsx?v=6"></script>
+<script src="config.js?v=7"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=7"></script>
+<script type="text/babel" src="data.jsx?v=7"></script>
+<script type="text/babel" src="components.jsx?v=7"></script>
+<script type="text/babel" src="accounts.jsx?v=7"></script>
+<script type="text/babel" src="admin.jsx?v=7"></script>
+<script type="text/babel" src="stats.jsx?v=7"></script>
+<script type="text/babel" src="organizer.jsx?v=7"></script>
+<script type="text/babel" src="app.jsx?v=7"></script>
 </body>
 </html>

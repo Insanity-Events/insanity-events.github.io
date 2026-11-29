@@ -5,6 +5,37 @@ function emptyForm() {
   return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "" };
 }
 
+// Rappel des 3 derniers événements du même type avant la date choisie,
+// pour éviter de programmer trop souvent des événements similaires.
+function RecentWarning({ events, form, editId }) {
+  if (!form.date) return null;
+  const def = window.EVENT_TYPES[form.type];
+  const key = window.statKey({ ...form, title: form.title || "" });
+  const others = events.filter((e) => e.id !== editId && e.type === form.type);
+  const before = others.filter((e) => e.date <= form.date).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).slice(0, 3);
+  const after = others.filter((e) => e.date > form.date).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const gap = (a, b) => Math.round((window.parseISO(b) - window.parseISO(a)) / 86400000);
+  const similarClose = others.filter((e) => window.statKey(e) === key && Math.abs(gap(e.date, form.date)) <= 7);
+  return (
+    <div className={"recent-warn" + (similarClose.length ? " warn" : "")}>
+      <div className="rw-title">
+        {before.length ? "Les " + before.length + " derniers événements « " + def.label + " » avant le " + window.fmtShort(form.date) : "Aucun événement « " + def.label + " » avant cette date."}
+      </div>
+      {before.map((e) => {
+        const d = gap(e.date, form.date);
+        const same = window.statKey(e) === key;
+        return (
+          <div key={e.id} className={"rw-item" + (same ? " same" : "")}>
+            <span className="rw-date">{window.fmtShort(e.date)}</span>
+            <span className="rw-name">{e.title}{e.zone && e.zone !== e.title ? " · " + e.zone : ""}</span>
+            <span className="rw-gap">{d === 0 ? "le même jour" : d + " j avant"}</span>
+          </div>);
+      })}
+      {after && <div className="rw-item"><span className="rw-date">{window.fmtShort(after.date)}</span><span className="rw-name">{after.title}</span><span className="rw-gap">{gap(form.date, after.date)} j après</span></div>}
+      {similarClose.length > 0 && <div className="rw-alert">⚠ Un événement similaire est déjà prévu à moins d'une semaine d'écart.</div>}
+    </div>);
+}
+
 // regroupe les zones pour la liste déroulante (un libellé vide rejoint le groupe précédent)
 function zoneOptgroups() {
   const out = [];
@@ -143,6 +174,8 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
               <input className="inp" type="number" min="0" max="700" value={form.ilvl} onChange={(e) => set("ilvl", e.target.value)} />
             </label>
           </div>
+
+          <RecentWarning events={events} form={form} editId={editId} />
 
           <label className="field">
             <span className="field-label">Description</span>
