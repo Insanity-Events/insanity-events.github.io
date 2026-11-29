@@ -117,10 +117,16 @@ function CharacterFields({ value, onChange }) {
   const specList = v.cls ? window.CLASSES[v.cls].specs : [];
   return (
     <>
-      <label className="field">
-        <span className="field-label">Nom du personnage</span>
-        <input className="inp" value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nom en jeu" maxLength={24} />
-      </label>
+      <div className="field-row">
+        <label className="field">
+          <span className="field-label">Nom du personnage</span>
+          <input className="inp" value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nom en jeu" maxLength={24} />
+        </label>
+        <label className="field">
+          <span className="field-label">Royaume</span>
+          <input className="inp" value={v.realm || ""} onChange={(e) => set({ realm: e.target.value })} placeholder="Ex : Hyjal" maxLength={40} />
+        </label>
+      </div>
       <div className="field">
         <span className="field-label">Faction</span>
         <div className="seg">
@@ -176,13 +182,14 @@ function SpecPicker({ cls, value, onChange, noTank }) {
 
 function validateCharacter(c) {
   if (!c.name.trim() || c.name.trim().length < 2) return "Indique le nom du personnage.";
+  if (!(c.realm || "").trim() || c.realm.trim().length < 2) return "Indique le royaume du personnage.";
   if (!c.race) return "Choisis une race.";
   if (!c.cls) return "Choisis une classe.";
   if (!c.spec) return "Choisis une spécialisation.";
   return "";
 }
 
-function emptyCharacter() {return { name: "", faction: "Alliance", race: "", cls: "", spec: "" };}
+function emptyCharacter() {return { name: "", realm: "", faction: "Alliance", race: "", cls: "", spec: "" };}
 
 // ---- Fenêtre « Mon compte » : personnages + déconnexion ----
 function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd }) {
@@ -240,7 +247,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
                   <window.ClassDot cls={c.cls} size={12} />
                   <div className="ci-main">
                     <div className="ci-name" style={{ color: col }}>{c.name}</div>
-                    <div className="ci-meta">{c.race} · {c.cls} · {c.spec} · {c.faction}</div>
+                    <div className="ci-meta">{c.realm ? c.realm : <span className="ci-missing">royaume à renseigner</span>} · {c.race} · {c.cls} · {c.spec} · {c.faction}</div>
                   </div>
                   <button className="oi-btn" onClick={() => setEdit({ ...c })}>Modifier</button>
                   <button className="oi-btn danger" disabled={busy}

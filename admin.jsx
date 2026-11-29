@@ -187,7 +187,7 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
                 <div key={p.id} className="ac-char">
                       <window.ClassDot cls={p.cls} />
                       <strong style={{ color: window.CLASSES[p.cls] ? window.CLASSES[p.cls].color : undefined }}>{p.name}</strong>
-                      <span className="at-chars">{p.race} · {p.cls} · {p.spec} · {p.faction}</span>
+                      <span className="at-chars">{p.realm || "royaume ?"} · {p.race} · {p.cls} · {p.spec} · {p.faction}</span>
                     </div>
                 )}
                 </div>

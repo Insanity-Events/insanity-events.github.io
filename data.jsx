@@ -154,17 +154,19 @@ const PVP_ZONE_GROUPS = [
   { perSide: 25, groupSize: 5, zones: ["Ashran"] },
   { perSide: 40, groupSize: 5, zones: ["Colline Meurtrière", "Île des Conquérants", "Joug d'Hiver", "Vallée d'Altérac"] },
   { perSide: 3, groupSize: 3, zones: ["Exploration des îles"] },
+  { perSide: 0, groupSize: 5, zones: ["JcJ libre"] }, // 0 = illimité
 ];
 const PVP_ZONES = {};
 PVP_ZONE_GROUPS.forEach((g) => g.zones.forEach((z) => {PVP_ZONES[z] = { perSide: g.perSide, groupSize: g.groupSize };}));
 
-// Règle JcJ d'un événement : places par faction, nb de groupes, soigneurs max par faction
-function pvpRule(ev) {
+// Règle JcJ d'un événement : places par faction (0 = illimité), nb de groupes, soigneurs max par faction.
+// sideTotal : nombre de joueurs du camp (sert seulement en illimité).
+function pvpRule(ev, sideTotal) {
   const z = PVP_ZONES[ev.zone];
   const perSide = z ? z.perSide : Math.ceil((ev.cap || 0) / 2);
-  const groupSize = z ? z.groupSize : 5;
-  const groups = perSide ? Math.ceil(perSide / groupSize) : 0;
-  return { perSide, groupSize, groups, heals: groups };
+  const groupSize = z ? z.groupSize : Math.min(5, perSide || 5);
+  const groups = perSide ? Math.ceil(perSide / groupSize) : Math.max(1, Math.ceil((sideTotal || 0) / groupSize));
+  return { perSide, groupSize, groups, heals: groups, unlimited: !perSide };
 }
 
 // helpers -------------------------------------------------

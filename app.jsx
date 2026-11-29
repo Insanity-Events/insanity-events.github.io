@@ -18,7 +18,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 } /*EDITMODE-END*/;
 
 const LS_TOKEN = "wow_session_v1";
-const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer"], admin: ["member", "organizer", "admin"] };
+const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer", "stats"], admin: ["member", "organizer", "stats", "admin"] };
 
 function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
 function setToken(t) {try {t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN);} catch (e) {}}
@@ -160,6 +160,7 @@ function App() {
         <nav className="viewnav">
             <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
             {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>}
+            {allowed.includes("stats") && <button className={"vnav-btn" + (view === "stats" ? " on" : "")} onClick={() => setView("stats")}>Statistiques</button>}
             {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Administration</button>}
           </nav> :
         <div style={{ marginLeft: "auto" }}></div>}
@@ -183,6 +184,11 @@ function App() {
       view === "organizer" && allowed.includes("organizer") ?
       <main className="organizer-main">
           <window.OrganizerPanel events={events} busy={busy} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} />
+        </main> :
+
+      view === "stats" && allowed.includes("stats") ?
+      <main className="organizer-main">
+          <window.StatsPanel events={events} comptes={comptes} />
         </main> :
 
       view === "admin" && allowed.includes("admin") ?
@@ -241,7 +247,7 @@ function App() {
 
 function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }) {
   const t = window.EVENT_TYPES[event.type] || window.EVENT_TYPES.social;
-  const { total } = window.rosterCounts(event);
+  const { total, bench } = window.rosterCounts(event);
   return (
     <div className="detail">
       <div className="detail-head" style={{ borderColor: t.color + "40" }}>
@@ -254,6 +260,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
           {event.zone && event.zone !== event.title && <span className="dh-badge">{event.zone}</span>}
           {event.ilvl > 0 && <span className="dh-badge">iLvl requis {event.ilvl}</span>}
           <span className="dh-badge">{total}{event.cap ? ` / ${event.cap}` : ""} inscrits</span>
+          {bench > 0 && <span className="dh-badge">{bench} remplaçant{bench > 1 ? "s" : ""}</span>}
         </div>
         {event.desc && <p className="dh-desc">{event.desc}</p>}
       </div>
@@ -261,7 +268,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
       <div className="detail-body">
         <div className="detail-roster">
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Roster</h2>
-          <window.RosterView event={event} />
+          <window.RosterView event={event} canManage={!!me && (me.role === "organisateur" || me.role === "admin")} />
         </div>
         <div className="detail-signup">
           <window.SignupForm event={event} me={me} mySignup={mySignup} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />

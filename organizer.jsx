@@ -83,7 +83,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
             }}>
                 <option value="">— Choisir une zone —</option>
                 {window.PVP_ZONE_GROUPS.map((g) =>
-              <optgroup key={g.perSide} label={g.perSide * 2 + " joueurs — " + g.perSide + " par faction"}>
+              <optgroup key={g.perSide} label={g.perSide ? g.perSide * 2 + " joueurs — " + g.perSide + " par faction" : "Illimité"}>
                     {g.zones.map((z) => <option key={z} value={z}>{z}</option>)}
                   </optgroup>
               )}
@@ -98,6 +98,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                 <div className="pvp-cap">
                   {window.PVP_ZONES[form.zone] ? (() => {
                   const r = window.pvpRule({ zone: form.zone });
+                  if (r.unlimited) return <>Illimité · Horde et Alliance<br /><span>Groupes de {r.groupSize} ajoutés au fil des inscriptions · pas de tank · 1 soigneur par groupe</span></>;
                   return <>{r.perSide * 2} joueurs · {r.perSide} Horde + {r.perSide} Alliance<br /><span>{r.groups} groupe{r.groups > 1 ? "s" : ""} de {r.groupSize} par faction · pas de tank · {r.heals} soigneur{r.heals > 1 ? "s" : ""} max par faction</span></>;
                 })() : <span>Fixé par la zone choisie</span>}
                 </div>

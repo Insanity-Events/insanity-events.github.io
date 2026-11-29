@@ -11,10 +11,16 @@ function todayISO() {const d = new Date();return window.isoDate(d);}
 
 // roster counts ------------------------------------------------
 function rosterCounts(event) {
-  const active = event.signups.filter((s) => s.status !== "absent");
+  const active = event.signups.filter((s) => s.status !== "absent" && !s.bench);
   const by = { tank: 0, heal: 0, dps: 0 };
   active.forEach((s) => {if (by[s.role] != null) by[s.role]++;});
-  return { by, total: active.length };
+  return { by, total: active.length, bench: event.signups.filter((s) => s.bench).length };
+}
+
+// Ligne /inv pour le jeu : Pseudo-Royaume (espaces du royaume retirés)
+function invLine(s) {
+  const realm = (s.realm || "").replace(/\s+/g, "");
+  return "/inv " + s.pseudo + (realm ? "-" + realm : "");
 }
 
 // ---- atoms ----
@@ -103,7 +109,7 @@ function Calendar({ events, month, onMonth, selectedDate, onSelectDate }) {
 
 // ---- Event list item ----
 function EventRow({ event, active, onClick }) {
-  const { by, total } = rosterCounts(event);
+  const { by, total, bench } = rosterCounts(event);
   const t = window.EVENT_TYPES[event.type];
   return (
     <button className={"event-row" + (active ? " active" : "")} onClick={onClick}>
@@ -121,7 +127,7 @@ function EventRow({ event, active, onClick }) {
               <RoleChip role="heal" count={by.heal} />
               <RoleChip role="dps" count={by.dps} />
             </>}
-          <span className="er-total">{total}{event.cap ? `/${event.cap}` : ""}</span>
+          <span className="er-total">{total}{event.cap ? `/${event.cap}` : ""}{bench ? ` +${bench} rempl.` : ""}</span>
         </div>
       </div>
     </button>);
@@ -132,18 +138,22 @@ function EventRow({ event, active, onClick }) {
 const FACTION_COLORS = { Alliance: "#4A8FE7", Horde: "#D8434A" };
 
 function sideCount(event, faction) {
-  return event.signups.filter((s) => s.status !== "absent" && s.faction === faction);
+  return event.signups.filter((s) => s.status !== "absent" && !s.bench && s.faction === faction);
+}
+function sideBench(event, faction) {
+  return event.signups.filter((s) => s.bench && s.faction === faction);
 }
 
 function FactionChips({ event }) {
-  const r = window.pvpRule(event);
   return (
     <>
-      {["Alliance", "Horde"].map((f) =>
-      <span key={f} className="role-chip" style={{ color: FACTION_COLORS[f], borderColor: FACTION_COLORS[f] + "44" }}>
-          {f === "Alliance" ? "A" : "H"} {sideCount(event, f).length}/{r.perSide}
-        </span>
-      )}
+      {["Alliance", "Horde"].map((f) => {
+        const r = window.pvpRule(event, sideCount(event, f).length + sideBench(event, f).length);
+        return (
+          <span key={f} className="role-chip" style={{ color: FACTION_COLORS[f], borderColor: FACTION_COLORS[f] + "44" }}>
+            {f === "Alliance" ? "A" : "H"} {sideCount(event, f).length}{r.unlimited ? "" : "/" + r.perSide}
+          </span>);
+      })}
     </>);
 }
 
@@ -167,8 +177,10 @@ function buildGroups(list, r) {
   return { groups, reserve };
 }
 
-function PvpSide({ event, faction, r }) {
+function PvpSide({ event, faction }) {
   const list = sideCount(event, faction);
+  const benchList = sideBench(event, faction);
+  const r = window.pvpRule(event, list.length + benchList.length);
   const { groups, reserve } = buildGroups(list, r);
   const col = FACTION_COLORS[faction];
   const healCount = list.filter((s) => s.role === "heal").length;
@@ -176,7 +188,7 @@ function PvpSide({ event, faction, r }) {
     <div className="pvp-side" style={{ borderColor: col + "55" }}>
       <div className="pvp-side-head" style={{ color: col }}>
         <span className="pvp-side-name">{faction}</span>
-        <span className="pvp-side-count">{list.length}/{r.perSide}</span>
+        <span className="pvp-side-count">{list.length}{r.unlimited ? "" : "/" + r.perSide}</span>
         <span className="pvp-side-heals" title="Soigneurs (1 par groupe)">✚ {healCount}/{r.heals}</span>
       </div>
       <div className={"pvp-groups" + (r.groups > 4 ? " many" : "")}>
@@ -193,18 +205,21 @@ function PvpSide({ event, faction, r }) {
       {reserve.length > 0 &&
       <div className="pvp-reserve"><span className="absent-label">Hors groupes</span>{reserve.map((s) => <RosterMember key={s.id} s={s} dim />)}</div>
       }
+      {benchList.length > 0 &&
+      <div className="pvp-reserve bench"><span className="absent-label">Remplaçants</span>{benchList.map((s, i) => <RosterMember key={s.id} s={s} dim rank={i + 1} />)}</div>
+      }
     </div>);
 }
 
-function PvpRoster({ event }) {
+function PvpRoster({ event, canManage }) {
   const r = window.pvpRule(event);
   const absents = event.signups.filter((s) => s.status === "absent");
   return (
     <div className="roster">
-      <div className="pvp-rule">Pas de tank · 1 soigneur par groupe de {r.groupSize} · {r.perSide} joueurs par faction</div>
+      <div className="pvp-rule">Pas de tank · 1 soigneur par groupe de {r.groupSize} · {r.unlimited ? "nombre de joueurs illimité" : r.perSide + " joueurs par faction"}</div>
       <div className="pvp-sides">
-        <PvpSide event={event} faction="Alliance" r={r} />
-        <PvpSide event={event} faction="Horde" r={r} />
+        <PvpSide event={event} faction="Alliance" />
+        <PvpSide event={event} faction="Horde" />
       </div>
       {absents.length > 0 &&
       <div className="absent-row">
@@ -212,6 +227,32 @@ function PvpRoster({ event }) {
           {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
         </div>
       }
+      {canManage &&
+      <div className="inv-sides">
+          {["Alliance", "Horde"].map((f) => <InvBlock key={f} title={"Invitations " + f} list={sideCount(event, f)} color={FACTION_COLORS[f]} />)}
+        </div>
+      }
+    </div>);
+}
+
+// ---- Bloc /inv (organisateurs) ----
+function InvBlock({ title, list, color }) {
+  const [copied, setCopied] = useState(false);
+  if (!list.length) return null;
+  const text = list.map(invLine).join("\n");
+  const missing = list.filter((s) => !s.realm).length;
+  function copy() {
+    const done = () => {setCopied(true);setTimeout(() => setCopied(false), 1800);};
+    try {navigator.clipboard.writeText(text).then(done, () => {});} catch (e) {}
+  }
+  return (
+    <div className="inv-block">
+      <div className="inv-head">
+        <span style={{ color }}>{title}</span>
+        <button type="button" className="oi-btn" onClick={copy}>{copied ? "Copié ✓" : "Copier"}</button>
+      </div>
+      <pre className="inv-text">{text}</pre>
+      {missing > 0 && <div className="inv-warn">{missing} personnage{missing > 1 ? "s" : ""} sans royaume renseigné.</div>}
     </div>);
 }
 
@@ -237,10 +278,11 @@ function RosterColumn({ role, signups }) {
 
 }
 
-function RosterMember({ s, dim }) {
+function RosterMember({ s, dim, rank }) {
   const c = window.CLASSES[s.cls];
   return (
-    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={s.race + " · " + s.cls}>
+    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={s.race + " · " + s.cls + (s.realm ? " · " + s.realm : "")}>
+      {rank && <span className="rm-rank">{rank}</span>}
       <ClassDot cls={s.cls} />
       <span className="rm-name" style={{ color: c ? c.color : "#ccc" }}>{s.pseudo}</span>
       <span className="rm-spec">{s.spec}</span>
@@ -248,11 +290,13 @@ function RosterMember({ s, dim }) {
 
 }
 
-function RosterView({ event }) {
-  if (event.type === "pvp") return <PvpRoster event={event} />;
+function RosterView({ event, canManage }) {
+  if (event.type === "pvp") return <PvpRoster event={event} canManage={canManage} />;
   const roles = ["tank", "heal", "dps"];
   const byRole = { tank: [], heal: [], dps: [] };
-  event.signups.filter((s) => s.status !== "absent").forEach((s) => {if (byRole[s.role]) byRole[s.role].push(s);});
+  const titulaires = event.signups.filter((s) => s.status !== "absent" && !s.bench);
+  titulaires.forEach((s) => {if (byRole[s.role]) byRole[s.role].push(s);});
+  const bench = event.signups.filter((s) => s.bench);
   const absents = event.signups.filter((s) => s.status === "absent");
   return (
     <div className="roster">
@@ -265,6 +309,13 @@ function RosterView({ event }) {
           {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
         </div>
       }
+      {bench.length > 0 &&
+      <div className="bench-row">
+          <span className="absent-label">Remplaçants</span>
+          {bench.map((s, i) => <RosterMember key={s.id} s={s} dim rank={i + 1} />)}
+        </div>
+      }
+      {canManage && <InvBlock title="Invitations" list={titulaires} color="var(--gold)" />}
     </div>);
 
 }
@@ -361,7 +412,11 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
         </div>
       }
 
-      {isPvp && <PvpSignupInfo event={event} faction={isNew ? draft.faction : char ? char.faction : ""} role={role} mySignup={mySignup} />}
+      {mySignup && mySignup.bench && <div className="pvp-info warn">Tu es <strong>remplaçant</strong> (n° {event.signups.filter((s) => s.bench && (!isPvp || s.faction === mySignup.faction)).findIndex((s) => s.mine) + 1}). Tu passeras titulaire automatiquement si une place se libère.</div>}
+      {char && !char.realm && <div className="pvp-info">Royaume non renseigné pour ce personnage : ajoute-le dans « Mon compte » pour que l'organisateur puisse t'inviter.</div>}
+      {isPvp ? <PvpSignupInfo event={event} faction={isNew ? draft.faction : char ? char.faction : ""} role={role} mySignup={mySignup} /> :
+      !mySignup && event.cap > 0 && window.rosterCounts(event).total >= event.cap &&
+      <div className="pvp-info warn">L'événement est complet : tu seras inscrit comme <strong>remplaçant</strong>.</div>}
 
       <div className="field">
         <span className="field-label">Présence</span>
@@ -383,20 +438,21 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
 
 function PvpSignupInfo({ event, faction, role, mySignup }) {
   if (!faction) return null;
-  const r = window.pvpRule(event);
   const others = sideCount(event, faction).filter((s) => !s.mine);
+  const r = window.pvpRule(event, others.length + sideBench(event, faction).length + 1);
   const heals = others.filter((s) => s.role === "heal").length;
-  const full = others.length >= r.perSide;
+  const full = !r.unlimited && others.length >= r.perSide;
   const healsFull = heals >= r.heals;
+  if (mySignup && mySignup.bench) return null;
   return (
     <div className={"pvp-info" + (full || role === "heal" && healsFull ? " warn" : "")}>
-      <strong style={{ color: FACTION_COLORS[faction] }}>{faction}</strong> : {others.length}/{r.perSide} places prises · soigneurs {heals}/{r.heals}
-      {full && <div>Ce camp est complet : seule une inscription « Absent » est possible.</div>}
-      {!full && role === "heal" && healsFull && <div>Plus de place de soigneur dans ce camp : choisis une spé DPS.</div>}
+      <strong style={{ color: FACTION_COLORS[faction] }}>{faction}</strong> : {others.length}{r.unlimited ? "" : "/" + r.perSide} joueurs · soigneurs {heals}/{r.heals}
+      {full && <div>Ce camp est complet : tu seras inscrit comme remplaçant.</div>}
+      {!full && role === "heal" && healsFull && <div>Toutes les places de soigneur sont prises : tu seras remplaçant, ou choisis une spé DPS.</div>}
     </div>);
 }
 
 Object.assign(window, {
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
-  rosterCounts, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
+  rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });

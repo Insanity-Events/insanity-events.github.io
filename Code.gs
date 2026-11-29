@@ -20,9 +20,9 @@
 const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
-  Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le'],
+  Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
   Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone'],
-  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le'],
+  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le'],
   Parametres: ['cle', 'valeur'],
 };
 
@@ -46,13 +46,42 @@ const ZONES_JCJ = {};
   [25, 5, ['Ashran']],
   [40, 5, ['Colline Meurtrière', 'Île des Conquérants', "Joug d'Hiver", "Vallée d'Altérac"]],
   [3, 3, ['Exploration des îles']],
+  [0, 5, ['JcJ libre']],   // 0 = illimité
 ].forEach(([parFaction, taille, noms]) => noms.forEach((n) => { ZONES_JCJ[n] = { parFaction: parFaction, taille: taille }; }));
 
-function regleJcj_(ev) {
+// parFaction = 0 → illimité ; soigneurs = 1 par groupe (en illimité : 1 par tranche de 5 joueurs du camp)
+function regleJcj_(ev, effectifCamp) {
   const z = ZONES_JCJ[ev.zone];
   const parFaction = z ? z.parFaction : Math.ceil((Number(ev.places) || 0) / 2);
-  const taille = z ? z.taille : 5;
-  return { parFaction: parFaction, soigneurs: parFaction ? Math.ceil(parFaction / taille) : 0 };
+  const taille = z ? z.taille : Math.min(5, parFaction || 5);
+  const groupes = parFaction ? Math.ceil(parFaction / taille) : Math.max(1, Math.ceil((effectifCamp || 0) / taille));
+  return { parFaction: parFaction, taille: taille, soigneurs: groupes };
+}
+
+// Titulaires / remplaçants : premier inscrit, premier servi (les « Absent » ne prennent pas de place).
+// En JcJ : par faction, et un soigneur au-delà du quota devient remplaçant.
+function marquerRemplacants_(ev, signups) {
+  const actifs = signups.filter((s) => s.status !== 'absent').sort((a, b) => a.ordre.localeCompare(b.ordre));
+  if (ev.type === 'pvp') {
+    ['Alliance', 'Horde'].forEach((f) => {
+      const camp = actifs.filter((s) => s.faction === f);
+      const r = regleJcj_(ev, camp.length);
+      let titulaires = 0;
+      let soigneurs = 0;
+      camp.forEach((s) => {
+        if ((r.parFaction && titulaires >= r.parFaction) || (s.role === 'heal' && soigneurs >= r.soigneurs)) {
+          s.bench = true;
+        } else {
+          titulaires++;
+          if (s.role === 'heal') soigneurs++;
+        }
+      });
+    });
+  } else if (ev.cap) {
+    actifs.forEach((s, i) => { if (i >= ev.cap) s.bench = true; });
+  }
+  signups.forEach((s) => { delete s.ordre; });
+  return signups;
 }
 
 // Sécurité des mots de passe
@@ -202,22 +231,15 @@ const ACTIONS = {
     const toutes = rows_('Inscriptions');
     const existante = toutes.find((i) => i.evenement_id === ev.id && i.compte_id === moi.id);
 
-    if (ev.type === 'pvp') {
-      if (role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
-      if (statut !== 'absent') {
-        const regle = regleJcj_(ev);
-        const persos = rows_('Personnages');
-        const factionDe = {};
-        persos.forEach((p) => { factionDe[p.id] = p.faction; });
-        const memeCamp = toutes.filter((i) => i.evenement_id === ev.id && i.compte_id !== moi.id &&
-          i.statut !== 'absent' && factionDe[i.perso_id] === perso.faction);
-        if (regle.parFaction && memeCamp.length >= regle.parFaction) {
-          fail_('Le camp ' + perso.faction + ' est complet (' + regle.parFaction + ' joueurs). Tu peux t\'inscrire comme absent ou avec un personnage de l\'autre faction.');
-        }
-        if (role === 'heal' && memeCamp.filter((i) => i.role === 'heal').length >= regle.soigneurs) {
-          fail_('Il y a déjà ' + regle.soigneurs + ' soigneur' + (regle.soigneurs > 1 ? 's' : '') + ' côté ' + perso.faction + ' (1 par groupe). Choisis une spécialisation DPS.');
-        }
-      }
+    if (ev.type === 'pvp' && role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
+
+    // Ordre d'arrivée (pour titulaires / remplaçants) : conservé lors d'une modification,
+    // sauf si le joueur revient d'« Absent » ou change de faction en JcJ.
+    let inscritLe = maintenant_();
+    if (existante) {
+      const ancienPerso = rows_('Personnages').find((p) => p.id === existante.perso_id);
+      const changeCamp = ev.type === 'pvp' && ancienPerso && ancienPerso.faction !== perso.faction;
+      if (existante.statut !== 'absent' && !changeCamp) inscritLe = existante.inscrit_le || existante.maj_le;
     }
     const ligne = {
       id: existante ? existante.id : newId_('i_'),
@@ -228,6 +250,7 @@ const ACTIONS = {
       role: role,
       statut: statut,
       maj_le: maintenant_(),
+      inscrit_le: inscritLe,
     };
     if (existante) update_('Inscriptions', existante._row, ligne);
     else insert_('Inscriptions', ligne);
@@ -369,7 +392,7 @@ function etat_(moi) {
     ilvl: Number(e.ilvl) || 0,
     desc: e.description,
     zone: e.zone || '',
-    signups: inscriptions
+    signups: marquerRemplacants_({ type: e.type, zone: e.zone, places: e.places, cap: Number(e.places) || 0 }, inscriptions
       .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
       .map((i) => {
         const p = persoParId[i.perso_id];
@@ -381,16 +404,20 @@ function etat_(moi) {
           cls: p.classe,
           race: p.race,
           faction: p.faction,
+          realm: p.royaume || '',
           spec: i.spe,
           role: i.role,
           status: i.statut,
+          bench: false,
+          ordre: (i.inscrit_le || i.maj_le || '') + i.id,
         };
         if (gestion) {
           s.compte = nomCompte[i.compte_id] || '?';
+          s.compteId = i.compte_id;
           s.majLe = i.maj_le;
         }
         return s;
-      }),
+      })),
   }));
 
   let me = null;
@@ -421,7 +448,7 @@ function etat_(moi) {
 }
 
 function persoPublic_(p) {
-  return { id: p.id, name: p.nom, faction: p.faction, race: p.race, cls: p.classe, spec: p.spe };
+  return { id: p.id, name: p.nom, realm: p.royaume || '', faction: p.faction, race: p.race, cls: p.classe, spec: p.spe };
 }
 
 // ───────────────────────── Règles métier ─────────────────────────
@@ -454,6 +481,7 @@ function nouvelleSession_(compteId) {
 function creerOuMajPerso_(moi, d) {
   const perso = {
     nom: texte_(d.name, 'Nom du personnage', 2, 24),
+    royaume: texte_(d.realm, 'Royaume', 2, 40),
     faction: FACTIONS.includes(d.faction) ? d.faction : fail_('Faction invalide.'),
     race: texte_(d.race, 'Race', 1, 40),
     classe: texte_(d.cls, 'Classe', 1, 40),
