@@ -445,6 +445,23 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 .invite-current{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px;padding:14px 16px;border:1px dashed var(--border2);border-radius:var(--radius);}
 .invite-current .reset-code{font-size:22px;}
 
+.field-row.three{grid-template-columns:1.5fr 1fr 1fr;}
+/* ---------- présences (incertains / absents) ---------- */
+.status-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:14px;}
+.status-group .pvp-group-title{color:var(--muted);}
+.status-group.st-tentative{border-color:#D9A40655;}
+.status-group.st-tentative .pvp-group-title{color:#D9A406;}
+.status-group.st-absent{opacity:.85;}
+.gm-faction{font-size:10.5px;font-weight:700;width:12px;flex-shrink:0;text-align:center;}
+.gm-tools{display:flex;gap:6px;flex-basis:100%;justify-content:flex-end;}
+.status-pick{background:var(--bg2);color:var(--text);border:1px solid var(--border2);border-radius:7px;font-size:12px;padding:3px 6px;}
+.status-pick.st-confirmed{color:#3FB950;}
+.status-pick.st-tentative{color:#D9A406;}
+.status-pick.st-absent{color:var(--muted);}
+.gm-row:has(.gm-tools){flex-wrap:wrap;}
+.rc-list .gm-row{padding:0;}
+.oi-link{display:block;background:none;border:0;padding:0;text-align:left;cursor:pointer;font-family:inherit;color:inherit;}
+.oi-link:hover{text-decoration:underline;color:var(--gold);}
 /* ---------- joueurs ajoutés à la main ---------- */
 .rm-manual{font-size:11px;color:var(--muted);margin-left:-2px;}
 .manual-box{margin-top:16px;padding-top:14px;border-top:1px dashed var(--border2);}
@@ -479,14 +496,14 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=14"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=14"></script>
-<script type="text/babel" src="data.jsx?v=14"></script>
-<script type="text/babel" src="components.jsx?v=14"></script>
-<script type="text/babel" src="accounts.jsx?v=14"></script>
-<script type="text/babel" src="admin.jsx?v=14"></script>
-<script type="text/babel" src="stats.jsx?v=14"></script>
-<script type="text/babel" src="organizer.jsx?v=14"></script>
-<script type="text/babel" src="app.jsx?v=14"></script>
+<script src="config.js?v=15"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=15"></script>
+<script type="text/babel" src="data.jsx?v=15"></script>
+<script type="text/babel" src="components.jsx?v=15"></script>
+<script type="text/babel" src="accounts.jsx?v=15"></script>
+<script type="text/babel" src="admin.jsx?v=15"></script>
+<script type="text/babel" src="stats.jsx?v=15"></script>
+<script type="text/babel" src="organizer.jsx?v=15"></script>
+<script type="text/babel" src="app.jsx?v=15"></script>
 </body>
 </html>

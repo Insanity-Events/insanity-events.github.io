@@ -75,7 +75,7 @@ function AdminDashboard({ events, comptes, goTo, onOpenEvent }) {
             return (
               <div key={e.id} className="dash-ev">
                 <div className="dash-ev-main">
-                  <div className="dash-ev-top"><window.TypeTag type={e.type} small /><span className="oi-date">{window.fmtShort(e.date)} · {e.time}</span></div>
+                  <div className="dash-ev-top"><window.TypeTag type={e.type} small /><span className="oi-date">{window.fmtShort(e.date)} · {window.fmtHours(e)}</span></div>
                   <div className="dash-ev-title">{e.title}</div>
                   <div className="er-roles">
                     <window.RoleChip role="tank" count={by.tank} />
@@ -239,7 +239,7 @@ function AdminInscriptions({ events, busy, onEditSignup }) {
       </div>
       <div className="ins-summary">
         <window.TypeTag type={ev.type} />
-        <span>{window.fmtLong(ev.date)} · {ev.time}</span>
+        <span>{window.fmtLong(ev.date)} · {window.fmtHours(ev)}</span>
         <window.RoleChip role="tank" count={by.tank} />
         <window.RoleChip role="heal" count={by.heal} />
         <window.RoleChip role="dps" count={by.dps} />

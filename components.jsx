@@ -6,12 +6,13 @@ const WEEKDAYS_FR = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 function parseISO(iso) {const [y, m, d] = iso.split("-").map(Number);return new Date(y, m - 1, d);}
 function fmtLong(iso) {const d = parseISO(iso);const wd = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][d.getDay()];return `${wd} ${d.getDate()} ${MONTHS_FR[d.getMonth()]}`;}
+function fmtHours(e) {return e.endTime ? e.time + " – " + e.endTime : e.time;}
 function fmtShort(iso) {const d = parseISO(iso);return `${d.getDate()} ${MONTHS_FR[d.getMonth()].slice(0, 4)}.`;}
 function todayISO() {const d = new Date();return window.isoDate(d);}
 
 // roster counts ------------------------------------------------
 function rosterCounts(event) {
-  const active = event.signups.filter((s) => s.status !== "absent" && !s.bench);
+  const active = event.signups.filter((s) => (event.type === "pvp" ? s.status === "confirmed" : s.status !== "absent") && !s.bench);
   const by = { tank: 0, heal: 0, dps: 0 };
   active.forEach((s) => {if (by[s.role] != null) by[s.role]++;});
   return { by, total: active.length, bench: event.signups.filter((s) => s.bench).length };
@@ -118,7 +119,7 @@ function EventRow({ event, active, onClick }) {
       <div className="er-main">
         <div className="er-top">
           <TypeTag type={event.type} small />
-          <span className="er-date">{fmtShort(event.date)} · {event.time}</span>
+          <span className="er-date">{fmtShort(event.date)} · {fmtHours(event)}</span>
         </div>
         <div className="er-title">{event.title}</div>
         <div className="er-roles">
@@ -140,7 +141,7 @@ const FACTION_COLORS = { Alliance: "#4A8FE7", Horde: "#D8434A" };
 
 // faction = null → tous les joueurs (arènes)
 function sideCount(event, faction) {
-  return event.signups.filter((s) => s.status !== "absent" && !s.bench && (!faction || s.faction === faction));
+  return event.signups.filter((s) => s.status === "confirmed" && !s.bench && (!faction || s.faction === faction));
 }
 function sideBench(event, faction) {
   return event.signups.filter((s) => s.bench && (!faction || s.faction === faction));
@@ -225,27 +226,59 @@ function GroupPicker({ s, max, allowNew, onMove }) {
     </select>);
 }
 
-function GroupMember({ s, edit, max, allowNew, onMove }) {
+// Présence (mode « Modifier les groupes ») : l'organisateur peut passer un joueur en Incertain ou Absent
+function StatusPicker({ s, onStatus }) {
+  return (
+    <select className={"status-pick st-" + s.status} value={s.status} onChange={(e) => onStatus(s.id, e.target.value)} title="Changer la présence">
+      {Object.entries(window.STATUSES).map(([k, st]) => <option key={k} value={k}>{st.label}</option>)}
+    </select>);
+}
+
+function GroupMember({ s, edit, max, allowNew, onMove, onStatus, showFaction, rank }) {
+  const withPicker = edit && onMove && max != null && s.status === "confirmed" && !s.bench;
   return (
     <div className={"gm-row" + (s.pinned ? " pinned" : "")}>
-      <RosterMember s={s} dim={s.status === "tentative"} />
-      {s.pinned && <span className="gm-pin" title="Placé à la main par l'organisateur">📌</span>}
-      {edit && <GroupPicker s={s} max={max} allowNew={allowNew} onMove={onMove} />}
+      {showFaction && <span className="gm-faction" style={{ color: FACTION_COLORS[s.faction] || "var(--muted)" }} title={s.faction}>{s.faction === "Horde" ? "H" : s.faction === "Alliance" ? "A" : "·"}</span>}
+      <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} rank={rank} />
+      {s.pinned && withPicker && <span className="gm-pin" title="Placé à la main par l'organisateur">📌</span>}
+      {(withPicker || edit && onStatus) &&
+      <div className="gm-tools">
+          {withPicker && <GroupPicker s={s} max={max} allowNew={allowNew} onMove={onMove} />}
+          {edit && onStatus && <StatusPicker s={s} onStatus={onStatus} />}
+        </div>
+      }
+    </div>);
+}
+
+// Blocs « Incertains » et « Absents » sous les groupes
+function StatusBlocks({ event, edit, onStatus, showFaction }) {
+  const blocks = [["tentative", "Incertains"], ["absent", "Absents"]].
+  map(([k, label]) => [k, label, event.signups.filter((s) => s.status === k)]).
+  filter(([, , list]) => list.length > 0);
+  if (!blocks.length) return null;
+  return (
+    <div className="status-blocks">
+      {blocks.map(([k, label, list]) =>
+      <div key={k} className={"pvp-group status-group st-" + k}>
+          <div className="pvp-group-title">{label} · {list.length}</div>
+          {list.map((s) => <GroupMember key={s.id} s={s} edit={edit} onStatus={onStatus} showFaction={showFaction} />)}
+        </div>
+      )}
     </div>);
 }
 
 // Barre d'outils de l'organisateur
-function GroupToolbar({ edit, setEdit, hasManual, onReset, busy, children }) {
+function GroupToolbar({ edit, setEdit, hasManual, onReset, busy, children, label, hint }) {
   return (
     <div className="group-toolbar">
-      <button type="button" className={"oi-btn" + (edit ? " on" : "")} onClick={() => setEdit(!edit)}>{edit ? "Terminer" : "Modifier les groupes"}</button>
+      <button type="button" className={"oi-btn" + (edit ? " on" : "")} onClick={() => setEdit(!edit)}>{edit ? "Terminer" : label || "Modifier les groupes"}</button>
       {children}
       {edit && hasManual && <button type="button" className="oi-btn" disabled={busy} onClick={onReset}>Tout remettre en automatique</button>}
-      {edit && <span className="gt-hint">Choisis le groupe de chaque personnage. « Auto » le laisse placer automatiquement. 📌 = placé à la main.</span>}
+      {edit && <span className="gt-hint">{hint || "Choisis le groupe et la présence de chaque personnage. « Auto » le laisse placer automatiquement. 📌 = placé à la main."}</span>}
     </div>);
 }
 
-function PvpSide({ event, faction, edit, onMove }) {
+function PvpSide({ event, faction, edit, onMove, onStatus }) {
   const list = sideCount(event, faction);
   const benchList = sideBench(event, faction);
   const r = window.pvpRule(event, list.length + benchList.length);
@@ -268,17 +301,17 @@ function PvpSide({ event, faction, edit, onMove }) {
           return (
             <div key={i} className={"pvp-group" + (over ? " over" : "")}>
               <div className="pvp-group-title">{groupWord} {i + 1}{over ? " · " + g.members.length + "/" + r.groupSize + " (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} />)}
               {!heal && free > 0 && <div className="pvp-slot heal">✚ soigneur</div>}
               {Array.from({ length: Math.max(0, free - (heal ? 0 : 1)) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
             </div>);
         })}
       </div>
       {reserve.length > 0 &&
-      <div className="pvp-reserve"><span className="absent-label">Hors groupes</span>{reserve.map((s) => <GroupMember key={s.id} s={s} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} />)}</div>
+      <div className="pvp-reserve"><span className="absent-label">Hors groupes</span>{reserve.map((s) => <GroupMember key={s.id} s={s} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} />)}</div>
       }
       {benchList.length > 0 &&
-      <div className="pvp-reserve bench"><span className="absent-label">Remplaçants</span>{benchList.map((s, i) => <RosterMember key={s.id} s={s} dim rank={i + 1} />)}</div>
+      <div className="pvp-reserve bench"><span className="absent-label">Remplaçants</span>{benchList.map((s, i) => <GroupMember key={s.id} s={s} edit={edit} onStatus={onStatus} rank={i + 1} />)}</div>
       }
     </div>);
 }
@@ -287,7 +320,7 @@ function PvpRoster({ event, canManage, groupActions }) {
   const [edit, setEdit] = useState(false);
   const r = window.pvpRule(event);
   const sides = pvpSides(event);
-  const absents = event.signups.filter((s) => s.status === "absent");
+  const onStatus = groupActions ? groupActions.status : null;
   const rule = r.mode === "arene" ? "Équipes de " + r.groupSize + " · factions mélangées · pas de tank · 1 soigneur max par équipe" :
   r.mode === "solo" ? "Entraînement contre l'IA · réservé à la faction " + (event.faction || "?") + " · " + r.perSide + " joueurs · pas de tank · 1 soigneur par groupe de " + r.groupSize :
   "Pas de tank · 1 soigneur par groupe de " + r.groupSize + " · " + (r.unlimited ? "nombre de joueurs illimité" : r.perSide + " joueurs par faction");
@@ -299,14 +332,9 @@ function PvpRoster({ event, canManage, groupActions }) {
         <ManualAddButton event={event} actions={groupActions} />
       </GroupToolbar>}
       <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
-        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} />)}
+        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} />)}
       </div>
-      {absents.length > 0 &&
-      <div className="absent-row">
-          <span className="absent-label">Absents</span>
-          {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
-        </div>
-      }
+      <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} showFaction={sides.length > 1 || sides[0] === null} />
       {canManage &&
       <div className={"inv-sides" + (sides.length === 1 ? " single" : "")}>
           {sides.map((f) => <InvBlock key={f || "all"} title={"Invitations" + (f ? " " + f : "")} list={sideCount(event, f)} color={f ? FACTION_COLORS[f] : "var(--gold)"} />)}
@@ -337,7 +365,7 @@ function InvBlock({ title, list, color }) {
 }
 
 // ---- Roster grouped by role ----
-function RosterColumn({ role, signups }) {
+function RosterColumn({ role, signups, edit, onStatus }) {
   const r = window.ROLES[role];
   const confirmed = signups.filter((s) => s.status === "confirmed");
   const tentative = signups.filter((s) => s.status === "tentative");
@@ -349,9 +377,9 @@ function RosterColumn({ role, signups }) {
         <span className="rc-count" style={{ background: r.color + "22", color: r.color }}>{confirmed.length}</span>
       </div>
       <div className="rc-list">
-        {confirmed.map((s) => <RosterMember key={s.id} s={s} />)}
+        {confirmed.map((s) => edit ? <GroupMember key={s.id} s={s} edit onStatus={onStatus} /> : <RosterMember key={s.id} s={s} />)}
         {tentative.length > 0 && <div className="rc-divider">Incertain</div>}
-        {tentative.map((s) => <RosterMember key={s.id} s={s} dim />)}
+        {tentative.map((s) => edit ? <GroupMember key={s.id} s={s} edit onStatus={onStatus} /> : <RosterMember key={s.id} s={s} dim />)}
         {confirmed.length === 0 && tentative.length === 0 && <div className="rc-empty">—</div>}
       </div>
     </div>);
@@ -375,9 +403,9 @@ function RosterMember({ s, dim, rank }) {
 // ---- Donjon : groupes de 5 (1 tank, 1 soigneur, 3 DPS), ajoutés automatiquement ----
 function DungeonRoster({ event, canManage, groupActions }) {
   const [edit, setEdit] = useState(false);
-  const list = event.signups.filter((s) => s.status !== "absent");
+  const list = event.signups.filter((s) => s.status === "confirmed");
   const groups = buildDungeonGroups(list);
-  const absents = event.signups.filter((s) => s.status === "absent");
+  const onStatus = groupActions ? groupActions.status : null;
   const slot = (role, k) => <div key={k} className="pvp-slot" style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</div>;
   const onMove = groupActions ? groupActions.move : null;
   return (
@@ -398,26 +426,28 @@ function DungeonRoster({ event, canManage, groupActions }) {
           return (
             <div key={i} className={"pvp-group" + (complete ? " complete" : "") + (over ? " over" : "")}>
               <div className="pvp-group-title">Groupe {i + 1}{complete ? " · complet" : ""}{over ? " · " + g.members.length + "/5 (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} onStatus={onStatus} />)}
               {needTank && slot("tank", "t")}
               {needHeal && slot("heal", "h")}
               {Array.from({ length: free }, (_, k) => slot("dps", "d" + k))}
             </div>);
         })}
       </div>
-      {absents.length > 0 &&
-      <div className="absent-row">
-          <span className="absent-label">Absents</span>
-          {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
-        </div>
-      }
+      <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} />
       {canManage && <InvBlock title="Invitations" list={list} color="var(--gold)" />}
     </div>);
 }
 
-function RosterView({ event, canManage, groupActions }) {
-  if (event.type === "pvp") return <PvpRoster key={event.id} event={event} canManage={canManage} groupActions={groupActions} />;
-  if (event.type === "mythic") return <DungeonRoster key={event.id} event={event} canManage={canManage} groupActions={groupActions} />;
+function RosterView(props) {
+  const { event } = props;
+  if (event.type === "pvp") return <PvpRoster key={event.id} {...props} />;
+  if (event.type === "mythic") return <DungeonRoster key={event.id} {...props} />;
+  return <RaidRoster key={event.id} {...props} />;
+}
+
+function RaidRoster({ event, canManage, groupActions }) {
+  const [edit, setEdit] = useState(false);
+  const onStatus = groupActions ? groupActions.status : null;
   const roles = ["tank", "heal", "dps"];
   const byRole = { tank: [], heal: [], dps: [] };
   const titulaires = event.signups.filter((s) => s.status !== "absent" && !s.bench);
@@ -426,11 +456,20 @@ function RosterView({ event, canManage, groupActions }) {
   const absents = event.signups.filter((s) => s.status === "absent");
   return (
     <div className="roster">
-      {canManage && groupActions && <div className="group-toolbar"><ManualAddButton event={event} actions={groupActions} /></div>}
+      {canManage && groupActions &&
+      <GroupToolbar edit={edit} setEdit={setEdit} label="Modifier les présences" hint="Change la présence d'un joueur : Présent, Incertain ou Absent.">
+        <ManualAddButton event={event} actions={groupActions} />
+      </GroupToolbar>}
       <div className="roster-grid">
-        {roles.map((r) => <RosterColumn key={r} role={r} signups={byRole[r]} />)}
+        {roles.map((r) => <RosterColumn key={r} role={r} signups={byRole[r]} edit={edit && canManage} onStatus={onStatus} />)}
       </div>
-      {absents.length > 0 &&
+      {edit && canManage && absents.length > 0 &&
+      <div className="status-blocks"><div className="pvp-group status-group st-absent">
+          <div className="pvp-group-title">Absents · {absents.length}</div>
+          {absents.map((s) => <GroupMember key={s.id} s={s} edit onStatus={onStatus} />)}
+        </div></div>
+      }
+      {!(edit && canManage) && absents.length > 0 &&
       <div className="absent-row">
           <span className="absent-label">Absents</span>
           {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
@@ -439,7 +478,7 @@ function RosterView({ event, canManage, groupActions }) {
       {bench.length > 0 &&
       <div className="bench-row">
           <span className="absent-label">Remplaçants</span>
-          {bench.map((s, i) => <RosterMember key={s.id} s={s} dim rank={i + 1} />)}
+          {bench.map((s, i) => <GroupMember key={s.id} s={s} edit={edit && canManage} onStatus={onStatus} rank={i + 1} />)}
         </div>
       }
       {canManage && <InvBlock title="Invitations" list={titulaires} color="var(--gold)" />}
@@ -771,6 +810,7 @@ function ManualPlayers({ event, actions }) {
 }
 
 Object.assign(window, {
+  fmtHours,
   ManualPlayers, ManualAddButton,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO

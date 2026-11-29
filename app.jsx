@@ -116,6 +116,12 @@ function App() {
     if (evs.length) setSelId(evs[0].id);
   }
   function pickEvent(ev) {setSelId(ev.id);setSelDate(ev.date);}
+  function openEvent(ev) {
+    const d = window.parseISO(ev.date);
+    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    pickEvent(ev);setView("member");
+    try {window.scrollTo({ top: 0, behavior: "smooth" });} catch (e) {}
+  }
 
   // ---- actions ----
   async function auth(mode, nom, code, invite) {
@@ -152,6 +158,7 @@ function App() {
     saveManual: (evenementId, v) => act("ajouterJoueurManuel", { evenementId, inscriptionId: v.id, statut: v.status, commentaire: v.comment,
       joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role } }),
     removeManual: (inscriptionId) => act("modifierInscription", { inscriptionId, retirer: true }),
+    status: (inscriptionId, statut) => act("modifierInscription", { inscriptionId, statut }).catch((e) => setLoadErr(e.message)),
   };
   const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
   const deleteAccount = (compteId) => act("supprimerCompte", { compteId });
@@ -209,7 +216,7 @@ function App() {
 
       view === "organizer" && allowed.includes("organizer") ?
       <main className="organizer-main">
-          <window.OrganizerPanel events={events} busy={busy} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} />
+          <window.OrganizerPanel events={events} busy={busy} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} onOpen={openEvent} />
         </main> :
 
       view === "stats" && allowed.includes("stats") ?
@@ -280,7 +287,7 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
       <div className="detail-head" style={{ borderColor: t.color + "40" }}>
         <div className="dh-top">
           <window.TypeTag type={event.type} />
-          <span className="dh-date">{window.fmtLong(event.date)} · {event.time}</span>
+          <span className="dh-date">{window.fmtLong(event.date)} · {window.fmtHours(event)}</span>
           {event.organizer && <span className="dh-org">organisé par <strong>{event.organizer}</strong></span>}
         </div>
         <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}</h1>

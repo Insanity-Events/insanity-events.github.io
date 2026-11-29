@@ -21,7 +21,7 @@ const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe', 'joueur_manuel'],
   Parametres: ['cle', 'valeur'],
   Categories: ['id', 'type', 'groupe', 'nom', 'mode', 'par_faction', 'taille', 'ordre', 'actif'],
@@ -128,7 +128,9 @@ function placerCamp_(liste, r) {
 // Titulaires / remplaçants : premier inscrit, premier servi (les « Absent » ne prennent pas de place).
 // Donjon : groupes ajoutés automatiquement, jamais de remplaçant.
 function marquerRemplacants_(ev, signups) {
-  const actifs = signups.filter((s) => s.status !== 'absent').sort((a, b) => a.ordre.localeCompare(b.ordre));
+  // En JcJ, seuls les « Présent » prennent une place ; les « Incertain » sont listés à part.
+  const actifs = signups.filter((s) => ev.type === 'pvp' ? s.status === 'confirmed' : s.status !== 'absent')
+    .sort((a, b) => a.ordre.localeCompare(b.ordre));
   if (ev.type === 'pvp') {
     const mode = (zonesJcj_()[ev.zone] || { mode: 'bg' }).mode;
     if (mode === 'arene') {
@@ -638,6 +640,7 @@ function etat_(moi) {
     type: e.type,
     date: e.date,
     time: e.heure,
+    endTime: e.heure_fin || '',
     cap: Number(e.places) || 0,
     ilvl: Number(e.ilvl) || 0,
     desc: e.description,
@@ -802,6 +805,8 @@ function lireEvenement_(d) {
   const heure = String(d.time || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('Date invalide.');
   if (!/^\d{2}:\d{2}$/.test(heure)) fail_('Heure invalide.');
+  const heureFin = String(d.endTime || '');
+  if (heureFin && !/^\d{2}:\d{2}$/.test(heureFin)) fail_('Heure de fin invalide.');
   const type = TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type d\'événement invalide.');
   let places = Math.max(0, Math.min(40, Number(d.cap) || 0));
   let zone = '';
@@ -832,6 +837,7 @@ function lireEvenement_(d) {
     type: type,
     date: date,
     heure: heure,
+    heure_fin: heureFin,
     places: String(places),
     ilvl: String(Math.max(0, Math.min(999, Number(d.ilvl) || 0))),
     description: String(d.desc || '').slice(0, 400),

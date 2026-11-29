@@ -2,7 +2,7 @@
 const { useState: useStateOrg, useMemo: useMemoOrg } = React;
 
 function emptyForm() {
-  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "", difficulty: "" };
+  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", endTime: "23:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "", difficulty: "" };
 }
 
 // Titre proposé automatiquement : « Instance — Difficulté »
@@ -54,7 +54,7 @@ function zoneOptgroups() {
   return out;
 }
 
-function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
+function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen }) {
   const [form, setForm] = useStateOrg(emptyForm());
   const [editId, setEditId] = useStateOrg(null);
   const [flash, setFlash] = useStateOrg("");
@@ -64,7 +64,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
 
   function startEdit(ev) {
     setEditId(ev.id);
-    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "", difficulty: ev.difficulty || "" });
+    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, endTime: ev.endTime || "", cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "", difficulty: ev.difficulty || "" });
     if (window.scrollOrgTop) window.scrollOrgTop();
   }
   function reset() {setForm(emptyForm());setEditId(null);}
@@ -99,11 +99,6 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
             {editId && <button type="button" className="su-withdraw" onClick={reset}>Annuler</button>}
           </div>
 
-          <label className="field">
-            <span className="field-label">Titre</span>
-            <input className="inp" value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Ex : Palais Nerub'ar — Héroïque" maxLength={64} />
-          </label>
-
           <div className="field">
             <span className="field-label">Type</span>
             <div className="type-grid">
@@ -115,16 +110,10 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
             </div>
           </div>
 
-          <div className="field-row">
-            <label className="field">
-              <span className="field-label">Date</span>
-              <input className="inp" type="date" value={form.date} onChange={(e) => set("date", e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Heure</span>
-              <input className="inp" type="time" value={form.time} onChange={(e) => set("time", e.target.value)} />
-            </label>
-          </div>
+          <label className="field">
+            <span className="field-label">Titre</span>
+            <input className="inp" value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Ex : Palais Nerub'ar — Héroïque" maxLength={64} />
+          </label>
 
           {form.type === "pvp" &&
           <label className="field">
@@ -177,6 +166,21 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
               </label>}
             </div>
           }
+
+          <div className="field-row three">
+            <label className="field">
+              <span className="field-label">Date</span>
+              <input className="inp" type="date" value={form.date} onChange={(e) => set("date", e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="field-label">Début</span>
+              <input className="inp" type="time" value={form.time} onChange={(e) => set("time", e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="field-label">Fin</span>
+              <input className="inp" type="time" value={form.endTime || ""} onChange={(e) => set("endTime", e.target.value)} />
+            </label>
+          </div>
 
           {form.type !== "pvp" &&
           <div className="field">
@@ -264,9 +268,9 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                 <div className="oi-main">
                   <div className="oi-top">
                     <window.TypeTag type={ev.type} small />
-                    <span className="oi-date">{window.fmtShort(ev.date)} · {ev.time}</span>
+                    <span className="oi-date">{window.fmtShort(ev.date)} · {window.fmtHours(ev)}</span>
                   </div>
-                  <div className="oi-title">{ev.title}</div>
+                  <button type="button" className="oi-title oi-link" title="Ouvrir l'événement" onClick={() => onOpen && onOpen(ev)}>{ev.title}</button>
                   <div className="oi-meta">
                     {[
                     total + (ev.cap ? "/" + ev.cap : "") + " inscrits",
