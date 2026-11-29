@@ -125,7 +125,7 @@ function App() {
     setToken("");setMe(null);setComptes([]);setShowAccount(false);setView("member");setWeakPwd(false);
   }
   const submitSignup = (ev, data) => act("inscrire", { evenementId: ev.id, ...data });
-  const withdraw = (ev) => act("desinscrire", { evenementId: ev.id });
+  const withdraw = (ev, inscriptionId) => act("desinscrire", { evenementId: ev.id, inscriptionId });
   const saveChar = (c) => act("sauverPerso", { perso: c });
   const deleteChar = (id) => act("supprimerPerso", { id });
   async function createEvent(payload) {
@@ -216,7 +216,7 @@ function App() {
 
           <section className="col-right">
             {selected ? <EventDetail event={selected} me={me} mySignup={mySignup} busy={busy} onAuth={auth}
-          onSubmit={(data) => submitSignup(selected, data)} onWithdraw={() => withdraw(selected)} /> :
+          onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)} /> :
           <div className="empty-detail">Aucun événement programmé pour le moment.</div>}
           </section>
         </main>
@@ -257,7 +257,9 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
         </div>
         <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}</h1>
         <div className="dh-meta">
-          {event.zone && event.zone !== event.title && <span className="dh-badge">{event.zone}</span>}
+          {event.zone && event.zone !== event.title && !event.title.startsWith(event.zone) && <span className="dh-badge">{event.zone}</span>}
+          {event.difficulty && !event.title.includes(event.difficulty) && <span className="dh-badge">{event.difficulty}</span>}
+          {event.faction && <span className="dh-badge" style={{ color: event.faction === "Horde" ? "#D8434A" : "#4A8FE7" }}>{event.faction} uniquement</span>}
           {event.ilvl > 0 && <span className="dh-badge">iLvl requis {event.ilvl}</span>}
           <span className="dh-badge">{total}{event.cap ? ` / ${event.cap}` : ""} inscrits</span>
           {bench > 0 && <span className="dh-badge">{bench} remplaçant{bench > 1 ? "s" : ""}</span>}
@@ -271,7 +273,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
           <window.RosterView event={event} canManage={!!me && (me.role === "organisateur" || me.role === "admin")} />
         </div>
         <div className="detail-signup">
-          <window.SignupForm event={event} me={me} mySignup={mySignup} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />
+          <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />
         </div>
       </div>
     </div>);

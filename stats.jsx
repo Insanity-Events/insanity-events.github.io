@@ -2,10 +2,10 @@
 
 // Clé de regroupement : même type + même titre (ou même zone en JcJ)
 function statKey(ev) {
-  const base = ev.type === "pvp" && ev.zone ? ev.zone : ev.title;
-  return ev.type + "|" + base.trim().toLowerCase();
+  const base = ev.zone ? ev.zone : ev.title || "";
+  return ev.type + "|" + base.trim().toLowerCase() + "|" + (ev.difficulty || "").toLowerCase();
 }
-function statName(ev) {return ev.type === "pvp" && ev.zone ? ev.zone : ev.title;}
+function statName(ev) {return ev.zone ? ev.zone + (ev.difficulty ? " — " + ev.difficulty : "") : ev.title;}
 function pct(n, d) {return d ? Math.round(n / d * 100) : null;}
 function daysBetween(a, b) {return Math.round((window.parseISO(b) - window.parseISO(a)) / 86400000);}
 function fmtNum(x, d = 1) {return x.toFixed(d).replace(".", ",");}
@@ -87,10 +87,17 @@ function StatsPanel({ events, comptes }) {
   const parCompte = {};
   comptes.forEach((c) => {parCompte[c.id] = { id: c.id, nom: c.nom, inscrits: 0, presents: 0, remplacants: 0, incertains: 0, absents: 0, derniere: null };});
   const parPerso = {};
-  passes.forEach((e) => e.signups.forEach((s) => {
-    if (s.compteId) tallyParticipation(parCompte, s.compteId, { id: s.compteId, nom: s.compte || "?" }, s, e.date);
-    tallyParticipation(parPerso, s.charId, { id: s.charId, nom: s.pseudo, realm: s.realm, cls: s.cls, compte: s.compte || "" }, s, e.date);
-  }));
+  // Un compte peut inscrire plusieurs personnages au même événement : pour le taux par compte,
+  // on ne garde que sa meilleure inscription de l'événement (titulaire présent > incertain > remplaçant > absent).
+  const rang = (s) => s.status === "absent" ? 0 : s.bench ? 1 : s.status === "tentative" ? 2 : 3;
+  passes.forEach((e) => {
+    const meilleure = {};
+    e.signups.forEach((s) => {
+      tallyParticipation(parPerso, s.charId, { id: s.charId, nom: s.pseudo, realm: s.realm, cls: s.cls, compte: s.compte || "" }, s, e.date);
+      if (s.compteId && (!meilleure[s.compteId] || rang(s) > rang(meilleure[s.compteId]))) meilleure[s.compteId] = s;
+    });
+    Object.values(meilleure).forEach((s) => tallyParticipation(parCompte, s.compteId, { id: s.compteId, nom: s.compte || "?" }, s, e.date));
+  });
   const triP = {
     presence: (a, b) => (b.taux ?? -1) - (a.taux ?? -1) || b.presents - a.presents,
     participations: (a, b) => b.presents - a.presents || (b.taux ?? -1) - (a.taux ?? -1),
@@ -191,7 +198,7 @@ function StatsPanel({ events, comptes }) {
           <h3 className="dash-title" style={{ margin: 0 }}>Taux de participation par compte</h3>
           {sortSelect(triComptes, setTriComptes)}
         </div>
-        <p className="admin-help">Sur les {passes.length} événement{passes.length > 1 ? "s" : ""} passé{passes.length > 1 ? "s" : ""}, tous personnages du compte confondus. Taux = participations comme titulaire « Présent » / inscriptions. Pour refléter la présence réelle, corrige les statuts après l'événement dans Administration → Inscriptions.</p>
+        <p className="admin-help">Sur les {passes.length} événement{passes.length > 1 ? "s" : ""} passé{passes.length > 1 ? "s" : ""}, tous personnages du compte confondus (une seule participation par événement). Taux = participations comme titulaire « Présent » / inscriptions. Pour refléter la présence réelle, corrige les statuts après l'événement dans Administration → Inscriptions.</p>
         {listeComptes.length === 0 ? <div className="org-empty">Aucun compte.</div> :
         <div className="admin-table">
             <div className="at-row at-head sc-row"><span>Compte</span><span>Participation</span><span>Présent</span><span>Incertain</span><span>Remplaçant</span><span>Absent</span><span>Dernière participation</span></div>

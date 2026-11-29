@@ -21,8 +21,8 @@ const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction'],
-  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte'],
+  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire'],
   Parametres: ['cle', 'valeur'],
 };
 
@@ -36,6 +36,10 @@ const TYPES_EVENEMENT = ['raid', 'mythic', 'pvp', 'social'];
 const ROLES_JEU = ['tank', 'heal', 'dps'];
 const STATUTS = ['confirmed', 'tentative', 'absent'];
 const FACTIONS = ['Alliance', 'Horde'];
+const DIFFICULTES = {
+  raid: ['Outil Raids', 'Normal', 'Héroïque', 'Mythique'],
+  mythic: ['Normal', 'Héroïque', 'Mythique'],
+};
 
 // Zones JcJ.
 //   mode 'bg'    : deux factions face à face, parFaction joueurs chacune (0 = illimité)
@@ -245,13 +249,25 @@ const ACTIONS = {
     const role = ROLES_JEU.includes(req.role) ? req.role : fail_('Rôle invalide.');
     const statut = STATUTS.includes(req.statut) ? req.statut : 'confirmed';
 
-    // Une inscription par compte et par événement : on la met à jour si elle existe.
+    const commentaire = String(req.commentaire || '').trim().slice(0, 140);
+
+    // Un compte peut inscrire plusieurs personnages : une inscription par personnage et par événement.
+    // inscriptionId = modification d'une inscription existante (éventuellement avec un autre personnage).
     const toutes = rows_('Inscriptions');
-    const existante = toutes.find((i) => i.evenement_id === ev.id && i.compte_id === moi.id);
+    let existante = null;
+    if (req.inscriptionId) {
+      existante = toutes.find((i) => i.id === req.inscriptionId && i.compte_id === moi.id && i.evenement_id === ev.id);
+      if (!existante) fail_('Inscription introuvable.');
+    } else {
+      existante = toutes.find((i) => i.evenement_id === ev.id && i.perso_id === perso.id);
+    }
+    if (toutes.some((i) => i.evenement_id === ev.id && i.perso_id === perso.id && (!existante || i.id !== existante.id))) {
+      fail_(perso.nom + ' est déjà inscrit à cet événement.');
+    }
 
     if (ev.type === 'pvp' && role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
-    if (ev.type === 'pvp' && ev.faction && (ZONES_JCJ[ev.zone] || {}).mode === 'solo' && perso.faction !== ev.faction) {
-      fail_('Cet entraînement est réservé à la faction ' + ev.faction + ' : choisis un personnage ' + ev.faction + '.');
+    if (ev.faction && perso.faction !== ev.faction) {
+      fail_('Cet événement est réservé à la faction ' + ev.faction + ' : choisis un personnage ' + ev.faction + '.');
     }
 
     // Ordre d'arrivée (pour titulaires / remplaçants) : conservé lors d'une modification,
@@ -272,6 +288,7 @@ const ACTIONS = {
       statut: statut,
       maj_le: maintenant_(),
       inscrit_le: inscritLe,
+      commentaire: commentaire,
     };
     if (existante) update_('Inscriptions', existante._row, ligne);
     else insert_('Inscriptions', ligne);
@@ -280,7 +297,9 @@ const ACTIONS = {
 
   desinscrire(req) {
     const moi = exigeCompte_(req);
-    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === req.evenementId && i.compte_id === moi.id));
+    // inscriptionId : retire ce personnage seulement ; sinon tous les personnages du compte
+    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === req.evenementId && i.compte_id === moi.id &&
+      (!req.inscriptionId || i.id === req.inscriptionId)));
     return etat_(moi);
   },
 
@@ -414,6 +433,7 @@ function etat_(moi) {
     desc: e.description,
     zone: e.zone || '',
     faction: e.faction || '',
+    difficulty: e.difficulte || '',
     signups: marquerRemplacants_({ type: e.type, zone: e.zone, faction: e.faction, places: e.places, cap: Number(e.places) || 0 }, inscriptions
       .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
       .map((i) => {
@@ -430,6 +450,7 @@ function etat_(moi) {
           spec: i.spe,
           role: i.role,
           status: i.statut,
+          comment: i.commentaire || '',
           bench: false,
           ordre: (i.inscrit_le || i.maj_le || '') + i.id,
         };
@@ -533,7 +554,16 @@ function lireEvenement_(d) {
   let places = Math.max(0, Math.min(40, Number(d.cap) || 0));
   let zone = '';
   let faction = '';
+  let difficulte = '';
   if (type === 'mythic') places = 0; // donjon : groupes de 5 ajoutés automatiquement
+  if (type !== 'pvp') {
+    // raid, donjon, autre : réservé à une faction ou ouvert aux deux
+    faction = d.faction ? (FACTIONS.includes(d.faction) ? d.faction : fail_('Faction invalide.')) : '';
+    if (type === 'raid' || type === 'mythic') {
+      zone = String(d.zone || '').trim().slice(0, 64);
+      difficulte = d.difficulty ? (DIFFICULTES[type].includes(d.difficulty) ? d.difficulty : fail_('Difficulté invalide.')) : '';
+    }
+  }
   if (type === 'pvp') {
     zone = String(d.zone || '');
     const z = ZONES_JCJ[zone];
@@ -555,6 +585,7 @@ function lireEvenement_(d) {
     description: String(d.desc || '').slice(0, 400),
     zone: zone,
     faction: faction,
+    difficulte: difficulte,
   };
 }
 

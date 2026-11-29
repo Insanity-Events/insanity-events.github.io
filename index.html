@@ -401,6 +401,25 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 .rw-alert{margin-top:6px;color:#f0c75a;font-weight:600;}
 @media (max-width:1180px){.sp-row{grid-template-columns:1fr 1fr;}}
 @media (max-width:640px){.sp-row{grid-template-columns:1fr;}}
+
+/* ---------- inscriptions multiples ---------- */
+.my-signups{margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--border);}
+.my-signup{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);margin-bottom:7px;}
+.my-signup.editing{border-color:var(--gold);}
+.ms-main{flex:1;min-width:0;}
+.ms-line{display:flex;align-items:center;gap:7px;font-size:13.5px;flex-wrap:wrap;}
+.ms-sub{font-size:12px;color:var(--muted);margin-top:2px;}
+.ms-spec{color:var(--muted);font-size:12.5px;}
+.ms-bench{color:#f0c75a;}
+.ms-comment{font-style:italic;}
+.ms-hint{font-size:12px;color:var(--muted);}
+.cp-tag{font-size:10.5px;color:var(--muted);border:1px solid var(--border2);border-radius:5px;padding:0 5px;}
+.char-pill:disabled{opacity:.45;}
+.rm-comment{font-size:11px;cursor:help;}
+.roster-col .rmember{flex-wrap:wrap;row-gap:0;}
+.roster-col .rm-name{white-space:normal;overflow:visible;}
+.roster-col .rm-spec{margin-left:auto;}
+.in-row{grid-template-columns:1.1fr .9fr 1fr 1.3fr 150px 90px;}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -412,14 +431,14 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=7"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=7"></script>
-<script type="text/babel" src="data.jsx?v=7"></script>
-<script type="text/babel" src="components.jsx?v=7"></script>
-<script type="text/babel" src="accounts.jsx?v=7"></script>
-<script type="text/babel" src="admin.jsx?v=7"></script>
-<script type="text/babel" src="stats.jsx?v=7"></script>
-<script type="text/babel" src="organizer.jsx?v=7"></script>
-<script type="text/babel" src="app.jsx?v=7"></script>
+<script src="config.js?v=8"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=8"></script>
+<script type="text/babel" src="data.jsx?v=8"></script>
+<script type="text/babel" src="components.jsx?v=8"></script>
+<script type="text/babel" src="accounts.jsx?v=8"></script>
+<script type="text/babel" src="admin.jsx?v=8"></script>
+<script type="text/babel" src="stats.jsx?v=8"></script>
+<script type="text/babel" src="organizer.jsx?v=8"></script>
+<script type="text/babel" src="app.jsx?v=8"></script>
 </body>
 </html>

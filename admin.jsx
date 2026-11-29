@@ -240,7 +240,7 @@ function AdminInscriptions({ events, busy, onEditSignup }) {
       {signups.length === 0 ?
       <div className="org-empty">Personne n'est inscrit à cet événement.</div> :
       <div className="admin-table">
-          <div className="at-row at-head in-row"><span>Personnage</span><span>Compte</span><span>Spé / rôle</span><span>Statut</span><span></span></div>
+          <div className="at-row at-head in-row"><span>Personnage</span><span>Compte</span><span>Spé / rôle</span><span>Commentaire</span><span>Statut</span><span></span></div>
           {signups.map((s) => {
           const c = window.CLASSES[s.cls];
           const r = window.ROLES[s.role];
@@ -248,7 +248,8 @@ function AdminInscriptions({ events, busy, onEditSignup }) {
             <div key={s.id} className="at-row in-row">
                 <span className="at-name"><window.ClassDot cls={s.cls} /> <span style={{ color: c ? c.color : undefined }}>{s.pseudo}</span></span>
                 <span className="at-chars">{s.compte || "—"}</span>
-                <span className="at-chars">{s.spec} {r && <span style={{ color: r.color }}>{r.glyph}</span>}</span>
+                <span className="at-chars">{s.spec} {r && <span style={{ color: r.color }}>{r.glyph}</span>}{s.bench && " · remplaçant"}</span>
+                <span className="at-chars">{s.comment || "—"}</span>
                 <span>
                   <select className="inp at-select" value={s.status} disabled={busy} onChange={(e) => act(s, { statut: e.target.value })}>
                     {Object.entries(window.STATUSES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}

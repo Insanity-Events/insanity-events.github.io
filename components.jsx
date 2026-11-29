@@ -294,10 +294,11 @@ function RosterColumn({ role, signups }) {
 function RosterMember({ s, dim, rank }) {
   const c = window.CLASSES[s.cls];
   return (
-    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={s.race + " · " + s.cls + (s.realm ? " · " + s.realm : "")}>
+    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={s.race + " · " + s.cls + (s.realm ? " · " + s.realm : "") + (s.comment ? "\n« " + s.comment + " »" : "")}>
       {rank && <span className="rm-rank">{rank}</span>}
       <ClassDot cls={s.cls} />
       <span className="rm-name" style={{ color: c ? c.color : "#ccc" }}>{s.pseudo}</span>
+      {s.comment && <span className="rm-comment" title={s.comment}>💬</span>}
       <span className="rm-spec">{s.spec}</span>
     </div>);
 
@@ -371,27 +372,73 @@ function RosterView({ event, canManage }) {
 
 }
 
-// ---- Signup form ----
-function SignupForm({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }) {
+// ---- Signup form : un compte peut inscrire plusieurs personnages ----
+function SignupForm({ event, me, busy, onAuth, onSubmit, onWithdraw }) {
+  const [editId, setEditId] = useState(null);
+  useEffect(() => {setEditId(null);}, [event.id]);
   if (!me) {
     return (
       <div className="signup">
         <div className="su-head"><span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>S'inscrire à l'événement</span></div>
         <window.AuthBox onAuth={onAuth} busy={busy}
-        intro="Première inscription ? Choisis un nom de compte et un mot de passe : tu pourras ensuite t'inscrire avec n'importe lequel de tes personnages et modifier tes inscriptions." />
+        intro="Première inscription ? Choisis un nom de compte et un mot de passe : tu pourras ensuite t'inscrire avec un ou plusieurs de tes personnages et modifier tes inscriptions." />
       </div>);
   }
-  const k = event.id + "|" + (mySignup ? mySignup.id + mySignup.charId + mySignup.spec + mySignup.status : "none") + "|" + me.characters.length;
-  return <SignupInner key={k} event={event} me={me} mySignup={mySignup} busy={busy} onSubmit={onSubmit} onWithdraw={onWithdraw} />;
+  const mine = event.signups.filter((s) => s.mine);
+  const editing = mine.find((s) => s.id === editId) || null;
+  const isPvp = event.type === "pvp";
+  const benchRank = (s) => event.signups.filter((x) => x.bench && (!isPvp || x.faction === s.faction)).findIndex((x) => x.id === s.id) + 1;
+  const k = event.id + "|" + (editing ? editing.id + editing.charId + editing.spec + editing.status + editing.comment : "new" + mine.length) + "|" + me.characters.length;
+
+  async function withdraw(s) {
+    await onWithdraw(s.id);
+    if (editId === s.id) setEditId(null);
+  }
+
+  return (
+    <div className="signup-wrap">
+      {mine.length > 0 &&
+      <div className="my-signups">
+          <div className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"", marginBottom: 10 }}>Mes inscriptions ({mine.length})</div>
+          {mine.map((s) => {
+          const col = window.CLASSES[s.cls] ? window.CLASSES[s.cls].color : "#ccc";
+          const st = window.STATUSES[s.status];
+          return (
+            <div key={s.id} className={"my-signup" + (editId === s.id ? " editing" : "")}>
+                <div className="ms-main">
+                  <div className="ms-line">
+                    <ClassDot cls={s.cls} /><strong style={{ color: col }}>{s.pseudo}</strong>
+                    <span className="ms-spec">{window.ROLES[s.role] ? window.ROLES[s.role].glyph : ""} {s.spec}</span>
+                  </div>
+                  <div className="ms-line ms-sub">
+                    <span style={{ color: st ? st.color : undefined }}>{st ? st.label : s.status}</span>
+                    {s.bench && <span className="ms-bench">remplaçant n° {benchRank(s)}</span>}
+                    {s.comment && <span className="ms-comment">« {s.comment} »</span>}
+                  </div>
+                </div>
+                <button type="button" className="oi-btn" onClick={() => setEditId(editId === s.id ? null : s.id)}>{editId === s.id ? "Annuler" : "Modifier"}</button>
+                <button type="button" className="oi-btn danger" disabled={busy} onClick={() => withdraw(s).catch(() => {})}>Retirer</button>
+              </div>);
+        })}
+          {mine.some((s) => s.bench) && <div className="ms-hint">Un remplaçant passe titulaire automatiquement dès qu'une place se libère.</div>}
+        </div>
+      }
+      <SignupInner key={k} event={event} me={me} mine={mine} editing={editing} busy={busy}
+      onSubmit={async (data) => {await onSubmit(editing ? { ...data, inscriptionId: editing.id } : data);setEditId(null);}}
+      onCancel={() => setEditId(null)} />
+    </div>);
 }
 
-function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
-  const chars = me.characters;
-  const initialChar = mySignup ? mySignup.charId : chars.length ? chars[0].id : "new";
-  const [charId, setCharId] = useState(initialChar);
-  const [draft, setDraft] = useState(window.emptyCharacter());
-  const startChar = chars.find((c) => c.id === initialChar);
+function SignupInner({ event, me, mine, editing, busy, onSubmit, onCancel }) {
   const isPvp = event.type === "pvp";
+  const takenIds = mine.filter((s) => !editing || s.id !== editing.id).map((s) => s.charId);
+  const allowed = (c) => !event.faction || c.faction === event.faction;
+  const chars = me.characters;
+  const free = chars.filter((c) => !takenIds.includes(c.id) && allowed(c));
+  const initialChar = editing ? editing.charId : free.length ? free[0].id : "new";
+  const [charId, setCharId] = useState(initialChar);
+  const [draft, setDraft] = useState(() => ({ ...window.emptyCharacter(), faction: event.faction || "Alliance" }));
+  const startChar = chars.find((c) => c.id === initialChar);
   // en JcJ, une spé tank n'est pas proposée : on prend la première spé non-tank
   function defaultSpec(c) {
     if (!c || !window.CLASSES[c.cls]) return c ? c.spec : "";
@@ -402,8 +449,9 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
     }
     return c.spec;
   }
-  const [spec, setSpec] = useState(mySignup ? mySignup.spec : defaultSpec(startChar));
-  const [status, setStatus] = useState(mySignup ? mySignup.status : "confirmed");
+  const [spec, setSpec] = useState(editing ? editing.spec : defaultSpec(startChar));
+  const [status, setStatus] = useState(editing ? editing.status : "confirmed");
+  const [comment, setComment] = useState(editing ? editing.comment || "" : "");
   const [err, setErr] = useState("");
 
   const isNew = charId === "new";
@@ -412,6 +460,7 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
   const curSpec = isNew ? draft.spec : spec;
   const clsDef = cls ? window.CLASSES[cls] : null;
   const role = clsDef && curSpec ? (clsDef.specs.find((s) => s.name === curSpec) || {}).role : null;
+  const faction = isNew ? draft.faction : char ? char.faction : "";
 
   function pick(id) {
     setCharId(id);setErr("");
@@ -426,28 +475,38 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
     if (!spec) return setErr("Choisis une spécialisation.");
     if (!role) return setErr("Choisis une spécialisation.");
     if (isPvp && role === "tank") return setErr("Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS pour cet événement.");
+    if (event.faction && faction !== event.faction) return setErr("Cet événement est réservé à la faction " + event.faction + ".");
     setErr("");
     try {
-      await onSubmit({ persoId: isNew ? undefined : charId, perso: isNew ? { ...draft, name: draft.name.trim() } : undefined, spe: curSpec, role, statut: status });
+      await onSubmit({ persoId: isNew ? undefined : charId, perso: isNew ? { ...draft, name: draft.name.trim() } : undefined,
+        spe: curSpec, role, statut: status, commentaire: comment.trim() });
+      if (!editing) {setComment("");}
     } catch (ex) {setErr(ex.message);}
   }
+
+  const title = editing ? "Modifier l'inscription de " + editing.pseudo : mine.length ? "Inscrire un autre personnage" : "S'inscrire à l'événement";
 
   return (
     <form className="signup" onSubmit={submit}>
       <div className="su-head">
-        <span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{mySignup ? "Modifier mon inscription" : "S'inscrire à l'événement"}</span>
-        {mySignup && <button type="button" className="su-withdraw" disabled={busy} onClick={() => onWithdraw().catch((ex) => setErr(ex.message))}>Se désinscrire</button>}
+        <span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{title}</span>
+        {editing && <button type="button" className="su-withdraw" onClick={onCancel}>Annuler</button>}
       </div>
+
+      {event.faction && <div className="pvp-info">Événement réservé à la faction <strong style={{ color: FACTION_COLORS[event.faction] }}>{event.faction}</strong>.</div>}
 
       <div className="field">
         <span className="field-label">Personnage</span>
         <div className="char-pick">
           {chars.map((c) => {
             const col = window.CLASSES[c.cls] ? window.CLASSES[c.cls].color : "#ccc";
+            const taken = takenIds.includes(c.id);
+            const blocked = !allowed(c);
             return (
-              <button type="button" key={c.id} className={"char-pill" + (charId === c.id ? " on" : "")}
+              <button type="button" key={c.id} className={"char-pill" + (charId === c.id ? " on" : "")} disabled={taken || blocked}
+              title={taken ? "Déjà inscrit" : blocked ? "Réservé à la faction " + event.faction : ""}
               style={charId === c.id ? { borderColor: col, background: col + "22" } : {}} onClick={() => pick(c.id)}>
-                <ClassDot cls={c.cls} /><span style={{ color: col }}>{c.name}</span>
+                <ClassDot cls={c.cls} /><span style={{ color: col }}>{c.name}</span>{taken && <span className="cp-tag">inscrit</span>}
               </button>);
           })}
           <button type="button" className={"char-pill add" + (isNew ? " on" : "")} onClick={() => pick("new")}>+ Nouveau personnage</button>
@@ -463,10 +522,9 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
         </div>
       }
 
-      {mySignup && mySignup.bench && <div className="pvp-info warn">Tu es <strong>remplaçant</strong> (n° {event.signups.filter((s) => s.bench && (!isPvp || s.faction === mySignup.faction)).findIndex((s) => s.mine) + 1}). Tu passeras titulaire automatiquement si une place se libère.</div>}
       {char && !char.realm && <div className="pvp-info">Royaume non renseigné pour ce personnage : ajoute-le dans « Mon compte » pour que l'organisateur puisse t'inviter.</div>}
-      {isPvp ? <PvpSignupInfo event={event} faction={isNew ? draft.faction : char ? char.faction : ""} role={role} mySignup={mySignup} /> :
-      !mySignup && event.cap > 0 && window.rosterCounts(event).total >= event.cap &&
+      {isPvp ? <PvpSignupInfo event={event} faction={faction} role={role} mySignup={editing} /> :
+      !editing && event.cap > 0 && window.rosterCounts(event).total >= event.cap &&
       <div className="pvp-info warn">L'événement est complet : tu seras inscrit comme <strong>remplaçant</strong>.</div>}
 
       <div className="field">
@@ -480,10 +538,15 @@ function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
         </div>
       </div>
 
+      <label className="field">
+        <span className="field-label">Commentaire (facultatif)</span>
+        <input className="inp" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={140} placeholder="Ex : j'arrive vers 21h15, je peux tank si besoin…" />
+      </label>
+
       {role && <div className="role-preview">Rôle : <strong style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</strong></div>}
       {err && <div className="form-err">{err}</div>}
 
-      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : mySignup ? "Mettre à jour" : "Confirmer l'inscription"}</button>
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : editing ? "Mettre à jour" : "Confirmer l'inscription"}</button>
     </form>);
 }
 
@@ -494,7 +557,7 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
     return <div className="pvp-info warn">Cet entraînement est réservé à la faction <strong style={{ color: FACTION_COLORS[event.faction] }}>{event.faction}</strong> : choisis un personnage {event.faction}.</div>;
   }
   if (mode === "arene") faction = null;
-  const others = sideCount(event, faction).filter((s) => !s.mine);
+  const others = sideCount(event, faction).filter((s) => !mySignup || s.id !== mySignup.id);
   const r = window.pvpRule(event, others.length + sideBench(event, faction).length + 1);
   const heals = others.filter((s) => s.role === "heal").length;
   const full = !r.unlimited && others.length >= r.perSide;

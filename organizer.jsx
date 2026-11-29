@@ -2,8 +2,16 @@
 const { useState: useStateOrg, useMemo: useMemoOrg } = React;
 
 function emptyForm() {
-  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "" };
+  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "", difficulty: "" };
 }
+
+// Titre proposé automatiquement : « Instance — Difficulté »
+function autoTitle(f) {
+  if (!f.zone) return "";
+  return f.zone + (f.difficulty ? " — " + f.difficulty : "");
+}
+// Taille conseillée d'un raid selon la difficulté
+const RAID_CAP = { "Outil Raids": 25, "Normal": 30, "Héroïque": 30, "Mythique": 20 };
 
 // Rappel des 3 derniers événements du même type avant la date choisie,
 // pour éviter de programmer trop souvent des événements similaires.
@@ -56,7 +64,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
 
   function startEdit(ev) {
     setEditId(ev.id);
-    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "" });
+    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "", difficulty: ev.difficulty || "" });
     if (window.scrollOrgTop) window.scrollOrgTop();
   }
   function reset() {setForm(emptyForm());setEditId(null);}
@@ -99,7 +107,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
               {Object.entries(window.EVENT_TYPES).map(([k, v]) =>
               <button type="button" key={k} className={"type-opt" + (form.type === k ? " on" : "")}
               style={form.type === k ? { borderColor: v.color, background: v.color + "1F", color: v.accent } : {}}
-              onClick={() => setForm((f) => ({ ...f, type: k, zone: k === "pvp" ? f.zone : "" }))}>{v.label}</button>
+              onClick={() => setForm((f) => f.type === k ? f : { ...f, type: k, zone: "", faction: "", difficulty: "", title: f.title === autoTitle(f) || window.PVP_ZONES[f.title] ? "" : f.title })}>{v.label}</button>
               )}
             </div>
           </div>
@@ -131,6 +139,51 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
               )}
               </select>
             </label>
+          }
+
+          {(form.type === "raid" || form.type === "mythic") &&
+          <div className="field-row">
+              <label className="field">
+                <span className="field-label">{form.type === "raid" ? "Raid" : "Donjon"}</span>
+                <select className="inp" value={form.zone} onChange={(e) => {
+                const z = e.target.value;
+                setForm((f) => {const n = { ...f, zone: z };if (!f.title.trim() || f.title === autoTitle(f)) n.title = autoTitle(n);return n;});
+              }}>
+                  <option value="">— Autre (titre libre) —</option>
+                  {(form.type === "raid" ? window.RAID_GROUPS : window.DUNGEON_GROUPS).map((g) =>
+                <optgroup key={g.label} label={g.label}>
+                      {g.items.map((z) => <option key={z} value={z}>{z}</option>)}
+                    </optgroup>
+                )}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">Difficulté</span>
+                <select className="inp" value={form.difficulty} onChange={(e) => {
+                const d = e.target.value;
+                setForm((f) => {
+                  const n = { ...f, difficulty: d };
+                  if (!f.title.trim() || f.title === autoTitle(f)) n.title = autoTitle(n);
+                  if (f.type === "raid" && RAID_CAP[d]) n.cap = RAID_CAP[d];
+                  return n;
+                });
+              }}>
+                  <option value="">— Choisir —</option>
+                  {window.DIFFICULTIES[form.type].map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </label>
+            </div>
+          }
+
+          {form.type !== "pvp" &&
+          <div className="field">
+              <span className="field-label">Ouvert à</span>
+              <div className="seg">
+                {[["", "Les deux factions"], ["Alliance", "Alliance"], ["Horde", "Horde"]].map(([v, l]) =>
+              <button type="button" key={l} className={"seg-btn" + (form.faction === v ? " on" : "")} onClick={() => set("faction", v)}>{l}</button>
+              )}
+              </div>
+            </div>
           }
 
           {form.type === "pvp" && window.PVP_ZONES[form.zone] && window.PVP_ZONES[form.zone].mode === "solo" &&
@@ -208,11 +261,13 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                   </div>
                   <div className="oi-title">{ev.title}</div>
                   <div className="oi-meta">
-                    <span>{total}{ev.cap ? `/${ev.cap}` : ""} inscrits</span>
-                    {ev.zone && <span className="oi-dot">·</span>}
-                    {ev.zone && <span>{ev.zone}{ev.faction ? " · " + ev.faction : ""}</span>}
-                    {ev.ilvl > 0 && <span className="oi-dot">·</span>}
-                    {ev.ilvl > 0 && <span>iLvl {ev.ilvl}</span>}
+                    {[
+                    total + (ev.cap ? "/" + ev.cap : "") + " inscrits",
+                    ev.zone && ev.zone !== ev.title ? ev.zone : null,
+                    ev.difficulty && !ev.title.includes(ev.difficulty) ? ev.difficulty : null,
+                    ev.faction ? ev.faction + " uniquement" : null,
+                    ev.ilvl > 0 ? "iLvl " + ev.ilvl : null].
+                    filter(Boolean).join(" · ")}
                   </div>
                 </div>
                 <div className="oi-actions">

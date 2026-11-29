@@ -177,6 +177,20 @@ function pvpRule(ev, count) {
   return { mode, perSide, groupSize, groups, heals: groups, unlimited: !perSide };
 }
 
+// Raids et donjons (Midnight). « Autre » dans le formulaire permet de saisir un nom libre.
+const RAID_GROUPS = [
+  { label: "Midnight — saison 1", items: ["La flèche du Vide", "La faille du Rêve", "La marche sur Quel'Danas"] },
+  { label: "Midnight — saison 2", items: ["L'abîme Venimeux", "Le Déliement de Kith'ix"] },
+];
+const DUNGEON_GROUPS = [
+  { label: "Midnight", items: ["L'Autel des crochets", "La flèche de Coursevent", "La terrasse des Magistères", "L'Allée du meurtre", "L'antre de Nalorakk", "Les cavernes de Maisara", "Le val Aveuglant", "Le point-nexus Xenas", "L'arène de la Cicatrice du Vide"] },
+  { label: "Rotation mythique + (anciennes extensions)", items: ["Académie d'Algeth'ar", "Bassins de l'Essence rubis", "Fosse de Saron", "Orée-du-Ciel", "Repos des rois", "Siège du triumvirat", "Temple de Sephraliss"] },
+];
+const DIFFICULTIES = {
+  raid: ["Outil Raids", "Normal", "Héroïque", "Mythique"],
+  mythic: ["Normal", "Héroïque", "Mythique"],
+};
+
 // Royaumes francophones (Europe). « Autre » permet d'en saisir un autre.
 const REALMS_FR = ["Arak-arahm", "Arathi", "Archimonde", "Chants éternels", "Cho'gall", "Confrérie du Thorium", "Conseil des Ombres",
 "Culte de la Rive noire", "Dalaran", "Drek'Thar", "Eitrigg", "Eldre'Thalas", "Elune", "Garona", "Hyjal", "Illidan", "Kael'thas",
@@ -299,6 +313,6 @@ const SEED_EVENTS = [
 ];
 
 Object.assign(window, {
-  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule, REALMS_FR,
+  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule, REALMS_FR, RAID_GROUPS, DUNGEON_GROUPS, DIFFICULTIES,
   makeSignup, isoDate,
 });
