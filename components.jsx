@@ -150,9 +150,9 @@ function RosterColumn({ role, signups }) {
 function RosterMember({ s, dim }) {
   const c = window.CLASSES[s.cls];
   return (
-    <div className={"rmember" + (dim ? " dim" : "")}>
+    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={s.race + " · " + s.cls}>
       <ClassDot cls={s.cls} />
-      <span className="rm-name" style={{ color: c.color }}>{s.pseudo}</span>
+      <span className="rm-name" style={{ color: c ? c.color : "#ccc" }}>{s.pseudo}</span>
       <span className="rm-spec">{s.spec}</span>
     </div>);
 
@@ -171,7 +171,7 @@ function RosterView({ event }) {
       {absents.length > 0 &&
       <div className="absent-row">
           <span className="absent-label">Absents</span>
-          {absents.map((s) => <span key={s.id} className="absent-name">{s.pseudo}</span>)}
+          {absents.map((s) => <span key={s.id} className={"absent-name" + (s.mine ? " mine" : "")}>{s.pseudo}</span>)}
         </div>
       }
     </div>);
@@ -179,98 +179,82 @@ function RosterView({ event }) {
 }
 
 // ---- Signup form ----
-function SignupForm({ event, mySignup, onSubmit, onWithdraw }) {
-  const editing = !!mySignup;
-  const [pseudo, setPseudo] = useState(mySignup?.pseudo || "");
-  const [faction, setFaction] = useState("Alliance");
-  const [race, setRace] = useState(mySignup?.race || "");
-  const [cls, setCls] = useState(mySignup?.cls || "");
-  const [spec, setSpec] = useState(mySignup?.spec || "");
-  const [status, setStatus] = useState(mySignup?.status || "confirmed");
+function SignupForm({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }) {
+  if (!me) {
+    return (
+      <div className="signup">
+        <div className="su-head"><span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>S'inscrire à l'événement</span></div>
+        <window.AuthBox onAuth={onAuth} busy={busy}
+        intro="Première inscription ? Choisis un nom de compte et un code : tu pourras ensuite t'inscrire avec n'importe lequel de tes personnages et modifier tes inscriptions." />
+      </div>);
+  }
+  const k = event.id + "|" + (mySignup ? mySignup.id + mySignup.charId + mySignup.spec + mySignup.status : "none") + "|" + me.characters.length;
+  return <SignupInner key={k} event={event} me={me} mySignup={mySignup} busy={busy} onSubmit={onSubmit} onWithdraw={onWithdraw} />;
+}
+
+function SignupInner({ event, me, mySignup, busy, onSubmit, onWithdraw }) {
+  const chars = me.characters;
+  const initialChar = mySignup ? mySignup.charId : chars.length ? chars[0].id : "new";
+  const [charId, setCharId] = useState(initialChar);
+  const [draft, setDraft] = useState(window.emptyCharacter());
+  const startChar = chars.find((c) => c.id === initialChar);
+  const [spec, setSpec] = useState(mySignup ? mySignup.spec : startChar ? startChar.spec : "");
+  const [status, setStatus] = useState(mySignup ? mySignup.status : "confirmed");
   const [err, setErr] = useState("");
 
-  useEffect(() => {
-    setPseudo(mySignup?.pseudo || "");setRace(mySignup?.race || "");setCls(mySignup?.cls || "");
-    setSpec(mySignup?.spec || "");setStatus(mySignup?.status || "confirmed");
-  }, [event.id, mySignup?.id]);
+  const isNew = charId === "new";
+  const char = chars.find((c) => c.id === charId);
+  const cls = isNew ? draft.cls : char ? char.cls : "";
+  const curSpec = isNew ? draft.spec : spec;
+  const clsDef = cls ? window.CLASSES[cls] : null;
+  const role = clsDef && curSpec ? (clsDef.specs.find((s) => s.name === curSpec) || {}).role : null;
 
-  // detect faction from race when editing
-  useEffect(() => {
-    if (mySignup?.race) {
-      for (const f of Object.keys(window.RACES)) {if (window.RACES[f].includes(mySignup.race)) {setFaction(f === "Neutre" ? "Alliance" : f);break;}}
-    }
-  }, [mySignup?.id]);
+  function pick(id) {
+    setCharId(id);setErr("");
+    const c = chars.find((x) => x.id === id);
+    if (c) setSpec(c.spec);
+  }
 
-  const classList = Object.keys(window.CLASSES);
-  const specList = cls ? window.CLASSES[cls].specs : [];
-  const raceOptions = [...(window.RACES[faction] || []), ...window.RACES.Neutre];
-  const role = spec && cls ? window.CLASSES[cls].specs.find((s) => s.name === spec)?.role : null;
-
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
-    if (!pseudo.trim()) return setErr("Indiquez votre pseudo.");
-    if (!cls) return setErr("Choisissez une classe.");
-    if (!spec) return setErr("Choisissez une spécialisation.");
-    if (!race) return setErr("Choisissez une race.");
+    if (isNew) {const m = window.validateCharacter(draft);if (m) return setErr(m);} else
+    if (!char) return setErr("Choisis un personnage.");else
+    if (!spec) return setErr("Choisis une spécialisation.");
+    if (!role) return setErr("Choisis une spécialisation.");
     setErr("");
-    onSubmit({ pseudo: pseudo.trim(), cls, race, spec, role, status });
+    try {
+      await onSubmit({ persoId: isNew ? undefined : charId, perso: isNew ? { ...draft, name: draft.name.trim() } : undefined, spe: curSpec, role, statut: status });
+    } catch (ex) {setErr(ex.message);}
   }
 
   return (
     <form className="signup" onSubmit={submit}>
       <div className="su-head">
-        <span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{editing ? "Modifier mon inscription" : "S'inscrire à l'événement"}</span>
-        {editing && <button type="button" className="su-withdraw" onClick={onWithdraw}>Se désinscrire</button>}
+        <span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{mySignup ? "Modifier mon inscription" : "S'inscrire à l'événement"}</span>
+        {mySignup && <button type="button" className="su-withdraw" disabled={busy} onClick={() => onWithdraw().catch((ex) => setErr(ex.message))}>Se désinscrire</button>}
       </div>
 
-      <label className="field">
-        <span className="field-label">Pseudo</span>
-        <input className="inp" value={pseudo} onChange={(e) => setPseudo(e.target.value)} placeholder="Nom de votre personnage" maxLength={24} />
-      </label>
-
       <div className="field">
-        <span className="field-label">Faction</span>
-        <div className="seg">
-          {["Alliance", "Horde"].map((f) =>
-          <button type="button" key={f} className={"seg-btn" + (faction === f ? " on" : "")}
-          onClick={() => {setFaction(f);if (race && !window.RACES[f].includes(race) && !window.RACES.Neutre.includes(race)) setRace("");}}>{f}</button>
-          )}
+        <span className="field-label">Personnage</span>
+        <div className="char-pick">
+          {chars.map((c) => {
+            const col = window.CLASSES[c.cls] ? window.CLASSES[c.cls].color : "#ccc";
+            return (
+              <button type="button" key={c.id} className={"char-pill" + (charId === c.id ? " on" : "")}
+              style={charId === c.id ? { borderColor: col, background: col + "22" } : {}} onClick={() => pick(c.id)}>
+                <ClassDot cls={c.cls} /><span style={{ color: col }}>{c.name}</span>
+              </button>);
+          })}
+          <button type="button" className={"char-pill add" + (isNew ? " on" : "")} onClick={() => pick("new")}>+ Nouveau personnage</button>
         </div>
       </div>
 
-      <label className="field">
-        <span className="field-label">Race</span>
-        <select className="inp" value={race} onChange={(e) => setRace(e.target.value)}>
-          <option value="">— Choisir —</option>
-          {raceOptions.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-      </label>
-
+      {isNew ?
+      <window.CharacterFields value={draft} onChange={setDraft} /> :
+      char &&
       <div className="field">
-        <span className="field-label">Classe</span>
-        <div className="class-grid">
-          {classList.map((c) =>
-          <button type="button" key={c} className={"class-pill" + (cls === c ? " on" : "")}
-          style={cls === c ? { borderColor: window.CLASSES[c].color, background: window.CLASSES[c].color + "22" } : {}}
-          onClick={() => {setCls(c);setSpec("");}}>
-              <ClassDot cls={c} /><span>{c}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {cls &&
-      <div className="field">
-          <span className="field-label">Spécialisation</span>
-          <div className="spec-row">
-            {specList.map((s) =>
-          <button type="button" key={s.name} className={"spec-pill" + (spec === s.name ? " on" : "")}
-          onClick={() => setSpec(s.name)}>
-                <span className="spec-role" style={{ color: window.ROLES[s.role].color }}>{window.ROLES[s.role].glyph}</span>
-                {s.name}
-              </button>
-          )}
-          </div>
+          <span className="field-label">Spécialisation pour cet événement</span>
+          <window.SpecPicker cls={char.cls} value={spec} onChange={setSpec} />
         </div>
       }
 
@@ -285,12 +269,11 @@ function SignupForm({ event, mySignup, onSubmit, onWithdraw }) {
         </div>
       </div>
 
-      {role && <div className="role-preview">Rôle détecté : <strong style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</strong></div>}
+      {role && <div className="role-preview">Rôle : <strong style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</strong></div>}
       {err && <div className="form-err">{err}</div>}
 
-      <button type="submit" className="btn-primary">{editing ? "Mettre à jour" : "Confirmer l'inscription"}</button>
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : mySignup ? "Mettre à jour" : "Confirmer l'inscription"}</button>
     </form>);
-
 }
 
 Object.assign(window, {

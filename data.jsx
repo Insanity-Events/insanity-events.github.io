@@ -149,7 +149,8 @@ const STATUSES = {
 
 // helpers -------------------------------------------------
 function isoDate(d) {
-  return d.toISOString().slice(0, 10);
+  // date locale (et non UTC) pour éviter le décalage d'un jour en France
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 function dateOffset(days, hour = 20, min = 30) {
   const d = new Date();

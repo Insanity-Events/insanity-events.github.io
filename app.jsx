@@ -1,9 +1,6 @@
 // app.jsx — main application: navigation, state, persistence, Tweaks
 const { useState: uS, useEffect: uE, useMemo: uM, useRef: uR } = React;
 
-const LS_EVENTS = "wow_events_v1";
-const LS_MINE = "wow_mine_v1";
-
 const THEMES = {
   Nocturne: { "--bg": "#101117", "--bg2": "#14161D", "--surface": "#1B1D26", "--surface2": "#232634", "--text": "#ECEDF2", "--muted": "#9395A3", "--border": "rgba(255,255,255,0.09)", "--border2": "rgba(255,255,255,0.14)", "--shadow": "0 18px 48px rgba(0,0,0,0.45)" },
   Cendres: { "--bg": "#16110D", "--bg2": "#1B1510", "--surface": "#221A13", "--surface2": "#2C2218", "--text": "#F1E8DD", "--muted": "#A8998A", "--border": "rgba(255,235,210,0.10)", "--border2": "rgba(255,235,210,0.16)", "--shadow": "0 18px 48px rgba(0,0,0,0.5)" },
@@ -20,33 +17,86 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "decor": true
 } /*EDITMODE-END*/;
 
-function uid(p) {return p + Math.random().toString(36).slice(2, 9);}
+const LS_TOKEN = "wow_session_v1";
+const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer"], admin: ["member", "organizer", "admin"] };
+
+function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
+function setToken(t) {try {t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN);} catch (e) {}}
+
+async function api(action, payload = {}) {
+  if (!window.API_URL || window.API_URL.indexOf("http") !== 0) throw new Error("Le site n'est pas encore relié à la base de données (config.js).");
+  let res;
+  try {
+    res = await fetch(window.API_URL, { method: "POST", body: JSON.stringify({ action, jeton: getToken(), ...payload }) });
+  } catch (e) {
+    throw new Error("Impossible de joindre le serveur. Vérifie ta connexion et réessaie.");
+  }
+  let data;
+  try {data = await res.json();} catch (e) {throw new Error("Réponse inattendue du serveur.");}
+  if (!data.ok) throw new Error(data.erreur || "Erreur inconnue.");
+  return data;
+}
 
 function App() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
-  const [events, setEvents] = uS(() => {
-    try {const r = localStorage.getItem(LS_EVENTS);if (r) return JSON.parse(r);} catch (e) {}
-    return window.SEED_EVENTS;
-  });
-  const [mine, setMine] = uS(() => {
-    try {const r = localStorage.getItem(LS_MINE);if (r) return JSON.parse(r);} catch (e) {}
-    return [];
-  });
+  const [events, setEvents] = uS([]);
+  const [me, setMe] = uS(null);
+  const [comptes, setComptes] = uS([]);
+  const [loaded, setLoaded] = uS(false);
+  const [loadErr, setLoadErr] = uS("");
+  const [busy, setBusy] = uS(false);
+  const [showAccount, setShowAccount] = uS(false);
+  const [showLogin, setShowLogin] = uS(false);
   const [view, setView] = uS("member");
   const [month, setMonth] = uS(() => {const d = new Date();return new Date(d.getFullYear(), d.getMonth(), 1);});
-  const [selId, setSelId] = uS(() => (window.SEED_EVENTS[0] || {}).id);
+  const [selId, setSelId] = uS(null);
   const [selDate, setSelDate] = uS(null);
 
-  uE(() => {try {localStorage.setItem(LS_EVENTS, JSON.stringify(events));} catch (e) {}}, [events]);
-  uE(() => {try {localStorage.setItem(LS_MINE, JSON.stringify(mine));} catch (e) {}}, [mine]);
+  function apply(data) {
+    if (data.jeton) setToken(data.jeton);
+    if (!data.me && getToken()) setToken("");
+    setEvents(data.events || []);
+    setMe(data.me || null);
+    setComptes(data.comptes || []);
+    setLoaded(true);
+    setLoadErr("");
+  }
 
-  // keep a valid selection
-  uE(() => {if (!events.find((e) => e.id === selId) && events.length) setSelId(events[0].id);}, [events]);
+  async function refresh() {
+    try {apply(await api("etat"));} catch (e) {setLoadErr(e.message);setLoaded(true);}
+  }
+
+  // action d'écriture : verrouille l'interface, applique le nouvel état renvoyé
+  async function act(action, payload) {
+    setBusy(true);
+    try {const data = await api(action, payload);apply(data);return data;} finally
+    {setBusy(false);}
+  }
+
+  uE(() => {
+    refresh();
+    const id = setInterval(() => {if (!document.hidden) refresh();}, 60000);
+    const onVis = () => {if (!document.hidden) refresh();};
+    document.addEventListener("visibilitychange", onVis);
+    return () => {clearInterval(id);document.removeEventListener("visibilitychange", onVis);};
+  }, []);
+
+  const allowed = ALLOWED_VIEWS[me ? me.role : "membre"] || ["member"];
+  uE(() => {if (!allowed.includes(view)) setView("member");}, [me && me.role]);
+
+  const upcoming = uM(() => [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events]);
+
+  // sélection par défaut : le prochain événement à venir
+  uE(() => {
+    if (events.find((e) => e.id === selId)) return;
+    const today = window.todayISO();
+    const next = upcoming.find((e) => e.date >= today) || upcoming[upcoming.length - 1];
+    setSelId(next ? next.id : null);
+  }, [events]);
 
   const selected = events.find((e) => e.id === selId) || null;
   const monthEvents = uM(() => events.filter((e) => {const d = window.parseISO(e.date);return d.getFullYear() === month.getFullYear() && d.getMonth() === month.getMonth();}).
   sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events, month]);
-  const upcoming = uM(() => [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events]);
 
   function changeMonth(dir) {
     if (dir === 0) {const d = new Date();setMonth(new Date(d.getFullYear(), d.getMonth(), 1));return;}
@@ -59,46 +109,31 @@ function App() {
   }
   function pickEvent(ev) {setSelId(ev.id);setSelDate(ev.date);}
 
-  function mySignupFor(ev) {if (!ev) return null;return ev.signups.find((s) => mine.includes(s.id)) || null;}
-
-  function submitSignup(ev, data) {
-    setEvents((prev) => prev.map((e) => {
-      if (e.id !== ev.id) return e;
-      const existing = e.signups.find((s) => mine.includes(s.id));
-      if (existing) {
-        return { ...e, signups: e.signups.map((s) => s.id === existing.id ? { ...s, ...data } : s) };
-      }
-      const ns = { id: uid("su_"), ...data, ts: Date.now() };
-      setMine((m) => [...m, ns.id]);
-      return { ...e, signups: [...e.signups, ns] };
-    }));
+  // ---- actions ----
+  async function auth(mode, nom, code) {
+    await act(mode === "creer" ? "creerCompte" : "connexion", { nom, code });
+    setShowLogin(false);
   }
-  function withdraw(ev) {
-    setEvents((prev) => prev.map((e) => {
-      if (e.id !== ev.id) return e;
-      const existing = e.signups.find((s) => mine.includes(s.id));
-      if (!existing) return e;
-      setMine((m) => m.filter((id) => id !== existing.id));
-      return { ...e, signups: e.signups.filter((s) => s.id !== existing.id) };
-    }));
+  async function logout() {
+    try {await act("deconnexion");} catch (e) {}
+    setToken("");setMe(null);setComptes([]);setShowAccount(false);setView("member");
   }
-
-  // organizer crud
-  function createEvent(payload) {
-    const ev = { id: uid("ev_"), ...payload, signups: [] };
-    setEvents((prev) => [...prev, ev]);
-    setMonth(() => {const d = window.parseISO(ev.date);return new Date(d.getFullYear(), d.getMonth(), 1);});
+  const submitSignup = (ev, data) => act("inscrire", { evenementId: ev.id, ...data });
+  const withdraw = (ev) => act("desinscrire", { evenementId: ev.id });
+  const saveChar = (c) => act("sauverPerso", { perso: c });
+  const deleteChar = (id) => act("supprimerPerso", { id });
+  async function createEvent(payload) {
+    const data = await act("creerEvenement", { evenement: payload });
+    setSelId(data.evenementId);
+    const d = window.parseISO(payload.date);setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   }
-  function updateEvent(id, payload) {setEvents((prev) => prev.map((e) => e.id === id ? { ...e, ...payload } : e));}
-  function deleteEvent(id) {setEvents((prev) => prev.filter((e) => e.id !== id));}
-
-  function resetAll() {
-    if (!confirm("Réinitialiser tous les événements et inscriptions de démonstration ?")) return;
-    setEvents(window.SEED_EVENTS);setMine([]);setSelId(window.SEED_EVENTS[0].id);
-  }
+  const updateEvent = (id, payload) => act("modifierEvenement", { id, evenement: payload });
+  const deleteEvent = (id) => act("supprimerEvenement", { id });
+  const setRole = (compteId, role) => act("changerRole", { compteId, role });
 
   const themeVars = THEMES[t.theme] || THEMES.Nocturne;
   const rootStyle = { ...themeVars, "--gold": t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont };
+  const mySignup = selected ? selected.signups.find((s) => s.mine) || null : null;
 
   return (
     <div className={"app" + (t.decor ? " decor" : "")} style={rootStyle} data-theme={t.theme}>
@@ -110,14 +145,34 @@ function App() {
             <div className="brand-sub">Planning des événements de la communauté</div>
           </div>
         </div>
+        {allowed.length > 1 ?
         <nav className="viewnav">
-          <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
-          <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>
-        </nav>
-        <button className="reset-btn" onClick={resetAll} title="Réinitialiser la démo">Réinitialiser</button>
+            <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
+            {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>}
+            {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Membres</button>}
+          </nav> :
+        <div style={{ marginLeft: "auto" }}></div>}
+        {me ?
+        <button className="acc-chip" onClick={() => setShowAccount(true)} title="Mon compte et mes personnages">
+            <span className="acc-avatar">{me.nom.slice(0, 1).toUpperCase()}</span>
+            <span className="acc-chip-text"><span className="acc-chip-name">{me.nom}</span><span className="acc-chip-sub">{me.characters.length} perso{me.characters.length > 1 ? "s" : ""}</span></span>
+          </button> :
+        <button className="reset-btn" onClick={() => setShowLogin(true)}>Se connecter</button>}
       </header>
 
-      {view === "member" ?
+      {loadErr && <div className="banner-err">{loadErr} <button className="oi-btn" onClick={refresh}>Réessayer</button></div>}
+      {!loaded ? <div className="loading">Chargement du planning…</div> :
+
+      view === "organizer" && allowed.includes("organizer") ?
+      <main className="organizer-main">
+          <window.OrganizerPanel events={events} busy={busy} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} />
+        </main> :
+
+      view === "admin" && allowed.includes("admin") ?
+      <main className="organizer-main">
+          <window.AdminPanel me={me} comptes={comptes} busy={busy} onSetRole={setRole} />
+        </main> :
+
       <main className="member">
           <section className="col-left">
             <window.Calendar events={events} month={month} onMonth={changeMonth}
@@ -136,15 +191,21 @@ function App() {
           </section>
 
           <section className="col-right">
-            {selected ? <EventDetail event={selected} mySignup={mySignupFor(selected)}
+            {selected ? <EventDetail event={selected} me={me} mySignup={mySignup} busy={busy} onAuth={auth}
           onSubmit={(data) => submitSignup(selected, data)} onWithdraw={() => withdraw(selected)} /> :
-          <div className="empty-detail">Sélectionnez un événement.</div>}
+          <div className="empty-detail">Aucun événement programmé pour le moment.</div>}
           </section>
-        </main> :
-
-      <main className="organizer-main">
-          <window.OrganizerPanel events={events} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} />
         </main>
+      }
+
+      {showLogin && !me &&
+      <window.Modal title="Connexion" onClose={() => setShowLogin(false)}>
+          <window.AuthBox onAuth={auth} busy={busy} />
+        </window.Modal>
+      }
+      {showAccount && me &&
+      <window.AccountModal me={me} busy={busy} onClose={() => setShowAccount(false)}
+      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} />
       }
 
       <TweaksPanel>
@@ -160,8 +221,8 @@ function App() {
 
 }
 
-function EventDetail({ event, mySignup, onSubmit, onWithdraw }) {
-  const t = window.EVENT_TYPES[event.type];
+function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }) {
+  const t = window.EVENT_TYPES[event.type] || window.EVENT_TYPES.social;
   const { total } = window.rosterCounts(event);
   return (
     <div className="detail">
@@ -184,7 +245,7 @@ function EventDetail({ event, mySignup, onSubmit, onWithdraw }) {
           <window.RosterView event={event} />
         </div>
         <div className="detail-signup">
-          <window.SignupForm event={event} mySignup={mySignup} onSubmit={onSubmit} onWithdraw={onWithdraw} />
+          <window.SignupForm event={event} me={me} mySignup={mySignup} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />
         </div>
       </div>
     </div>);

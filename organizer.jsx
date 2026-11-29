@@ -5,10 +5,11 @@ function emptyForm() {
   return { title: "", type: "raid", date: window.todayISO(), time: "21:00", cap: 20, ilvl: 619, desc: "" };
 }
 
-function OrganizerPanel({ events, onCreate, onUpdate, onDelete }) {
+function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
   const [form, setForm] = useStateOrg(emptyForm());
   const [editId, setEditId] = useStateOrg(null);
   const [flash, setFlash] = useStateOrg("");
+  const [err, setErr] = useStateOrg("");
 
   function set(k, v) {setForm((f) => ({ ...f, [k]: v }));}
 
@@ -19,14 +20,18 @@ function OrganizerPanel({ events, onCreate, onUpdate, onDelete }) {
   }
   function reset() {setForm(emptyForm());setEditId(null);}
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
-    if (!form.title.trim()) return;
+    if (!form.title.trim()) return setErr("Indique un titre.");
+    if (!form.date || !form.time) return setErr("Indique la date et l'heure.");
+    setErr("");
     const payload = { ...form, title: form.title.trim(), cap: Number(form.cap) || 0, ilvl: Number(form.ilvl) || 0 };
-    if (editId) {onUpdate(editId, payload);setFlash("Événement mis à jour.");} else
-    {onCreate(payload);setFlash("Événement créé et ajouté au calendrier.");}
-    reset();
-    setTimeout(() => setFlash(""), 2600);
+    try {
+      if (editId) {await onUpdate(editId, payload);setFlash("Événement mis à jour.");} else
+      {await onCreate(payload);setFlash("Événement créé et ajouté au calendrier.");}
+      reset();
+      setTimeout(() => setFlash(""), 2600);
+    } catch (ex) {setErr(ex.message);}
   }
 
   const sorted = useMemoOrg(() => [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events]);
@@ -84,7 +89,8 @@ function OrganizerPanel({ events, onCreate, onUpdate, onDelete }) {
           </label>
 
           {flash && <div className="form-ok">{flash}</div>}
-          <button type="submit" className="btn-primary">{editId ? "Enregistrer les modifications" : "Créer l'événement"}</button>
+          {err && <div className="form-err">{err}</div>}
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : editId ? "Enregistrer les modifications" : "Créer l'événement"}</button>
         </form>
       </div>
 
@@ -115,7 +121,7 @@ function OrganizerPanel({ events, onCreate, onUpdate, onDelete }) {
                 </div>
                 <div className="oi-actions">
                   <button className="oi-btn" onClick={() => startEdit(ev)}>Modifier</button>
-                  <button className="oi-btn danger" onClick={() => {if (confirm("Supprimer « " + ev.title + " » ?")) onDelete(ev.id);}}>Suppr.</button>
+                  <button className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer « " + ev.title + " » et toutes ses inscriptions ?")) onDelete(ev.id).catch((ex) => setErr(ex.message));}}>Suppr.</button>
                 </div>
               </div>);
 

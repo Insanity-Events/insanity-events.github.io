@@ -1,0 +1,426 @@
+/**
+ * WoW Event Registration — backend Google Apps Script
+ * ----------------------------------------------------
+ * Ce script est lié au Google Sheet qui sert de base de données.
+ * Il crée lui-même les onglets nécessaires au premier appel :
+ *   Comptes, Sessions, Personnages, Evenements, Inscriptions
+ *
+ * Rôles possibles (colonne "role" de l'onglet Comptes) :
+ *   membre       → Espace membre uniquement
+ *   organisateur → Espace membre + Organisateur
+ *   admin        → tout, + gestion des rôles (onglet Membres)
+ * Le tout premier compte créé devient automatiquement admin.
+ *
+ * Déploiement : Déployer → Nouveau déploiement → Application Web
+ *   Exécuter en tant que : Moi
+ *   Qui a accès : Tout le monde
+ */
+
+const TABLES = {
+  Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
+  Sessions: ['jeton', 'compte_id', 'cree_le'],
+  Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le'],
+  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le'],
+};
+
+const ROLES_COMPTE = ['membre', 'organisateur', 'admin'];
+const TYPES_EVENEMENT = ['raid', 'mythic', 'pvp', 'social'];
+const ROLES_JEU = ['tank', 'heal', 'dps'];
+const STATUTS = ['confirmed', 'tentative', 'absent'];
+const FACTIONS = ['Alliance', 'Horde'];
+
+// ───────────────────────── Entrées HTTP ─────────────────────────
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  return handle_({ action: 'etat', jeton: p.jeton || '' });
+}
+
+function doPost(e) {
+  let req;
+  try {
+    req = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return json_({ ok: false, erreur: 'Requête invalide.' });
+  }
+  return handle_(req);
+}
+
+/** À lancer une fois depuis l'éditeur pour créer les onglets (facultatif). */
+function initialiser() {
+  Object.keys(TABLES).forEach(table_);
+}
+
+function handle_(req) {
+  const action = ACTIONS[req && req.action];
+  if (!action) return json_({ ok: false, erreur: 'Action inconnue.' });
+  const lock = LockService.getScriptLock();
+  const ecriture = req.action !== 'etat';
+  try {
+    if (ecriture) lock.waitLock(20000);
+    const res = action(req);
+    return json_(Object.assign({ ok: true }, res));
+  } catch (err) {
+    const msg = err && err.utilisateur ? err.message : 'Erreur serveur : ' + (err && err.message);
+    return json_({ ok: false, erreur: msg });
+  } finally {
+    if (ecriture) {
+      try { lock.releaseLock(); } catch (e) { /* rien */ }
+    }
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function fail_(message) {
+  const e = new Error(message);
+  e.utilisateur = true;
+  throw e;
+}
+
+// ───────────────────────── Actions ─────────────────────────
+
+const ACTIONS = {
+  etat(req) {
+    return etat_(auth_(req.jeton));
+  },
+
+  creerCompte(req) {
+    const nom = texte_(req.nom, 'Nom de compte', 2, 24);
+    const code = String(req.code || '');
+    if (code.length < 4) fail_('Le code secret doit faire au moins 4 caractères.');
+    if (code.length > 64) fail_('Le code secret est trop long.');
+    const comptes = rows_('Comptes');
+    const cle = nom.toLowerCase();
+    if (comptes.some((c) => c.nom_cle === cle)) fail_('Ce nom de compte est déjà pris. Si c\'est le tien, utilise « J\'ai déjà un compte ».');
+    const sel = Utilities.getUuid();
+    const compte = {
+      id: newId_('c_'),
+      nom: nom,
+      nom_cle: cle,
+      sel: sel,
+      empreinte: hash_(sel, code),
+      role: comptes.length === 0 ? 'admin' : 'membre',
+      cree_le: maintenant_(),
+    };
+    insert_('Comptes', compte);
+    const jeton = nouvelleSession_(compte.id);
+    return Object.assign({ jeton: jeton }, etat_(compte));
+  },
+
+  connexion(req) {
+    const cle = String(req.nom || '').trim().toLowerCase();
+    const code = String(req.code || '');
+    const compte = rows_('Comptes').find((c) => c.nom_cle === cle);
+    if (!compte || hash_(compte.sel, code) !== compte.empreinte) {
+      Utilities.sleep(800);
+      fail_('Nom de compte ou code secret incorrect.');
+    }
+    const jeton = nouvelleSession_(compte.id);
+    return Object.assign({ jeton: jeton }, etat_(compte));
+  },
+
+  deconnexion(req) {
+    const s = rows_('Sessions').filter((x) => x.jeton === req.jeton);
+    remove_('Sessions', s);
+    return etat_(null);
+  },
+
+  sauverPerso(req) {
+    const moi = exigeCompte_(req);
+    const perso = creerOuMajPerso_(moi, req.perso || {});
+    return Object.assign({ persoId: perso.id }, etat_(moi));
+  },
+
+  supprimerPerso(req) {
+    const moi = exigeCompte_(req);
+    const perso = rows_('Personnages').find((p) => p.id === req.id && p.compte_id === moi.id);
+    if (!perso) fail_('Personnage introuvable.');
+    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.perso_id === perso.id));
+    remove_('Personnages', [perso]);
+    return etat_(moi);
+  },
+
+  inscrire(req) {
+    const moi = exigeCompte_(req);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    let persoId = req.persoId;
+    if (!persoId && req.perso) persoId = creerOuMajPerso_(moi, req.perso).id;
+    const perso = rows_('Personnages').find((p) => p.id === persoId && p.compte_id === moi.id);
+    if (!perso) fail_('Choisis un de tes personnages.');
+    const spe = texte_(req.spe || perso.spe, 'Spécialisation', 1, 40);
+    const role = ROLES_JEU.includes(req.role) ? req.role : fail_('Rôle invalide.');
+    const statut = STATUTS.includes(req.statut) ? req.statut : 'confirmed';
+
+    // Une inscription par compte et par événement : on la met à jour si elle existe.
+    const existante = rows_('Inscriptions').find((i) => i.evenement_id === ev.id && i.compte_id === moi.id);
+    const ligne = {
+      id: existante ? existante.id : newId_('i_'),
+      evenement_id: ev.id,
+      compte_id: moi.id,
+      perso_id: perso.id,
+      spe: spe,
+      role: role,
+      statut: statut,
+      maj_le: maintenant_(),
+    };
+    if (existante) update_('Inscriptions', existante._row, ligne);
+    else insert_('Inscriptions', ligne);
+    return etat_(moi);
+  },
+
+  desinscrire(req) {
+    const moi = exigeCompte_(req);
+    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === req.evenementId && i.compte_id === moi.id));
+    return etat_(moi);
+  },
+
+  creerEvenement(req) {
+    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const ev = lireEvenement_(req.evenement || {});
+    ev.id = newId_('e_');
+    ev.cree_par = moi.id;
+    ev.cree_le = maintenant_();
+    insert_('Evenements', ev);
+    return Object.assign({ evenementId: ev.id }, etat_(moi));
+  },
+
+  modifierEvenement(req) {
+    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const ancien = rows_('Evenements').find((e) => e.id === req.id);
+    if (!ancien) fail_('Événement introuvable.');
+    const ev = Object.assign({}, ancien, lireEvenement_(req.evenement || {}));
+    update_('Evenements', ancien._row, ev);
+    return etat_(moi);
+  },
+
+  supprimerEvenement(req) {
+    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const ev = rows_('Evenements').find((e) => e.id === req.id);
+    if (!ev) fail_('Événement introuvable.');
+    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === ev.id));
+    remove_('Evenements', [ev]);
+    return etat_(moi);
+  },
+
+  changerRole(req) {
+    const moi = exigeRole_(req, ['admin']);
+    if (!ROLES_COMPTE.includes(req.role)) fail_('Rôle invalide.');
+    if (req.compteId === moi.id) fail_('Tu ne peux pas modifier ton propre rôle.');
+    const cible = rows_('Comptes').find((c) => c.id === req.compteId);
+    if (!cible) fail_('Compte introuvable.');
+    cible.role = req.role;
+    update_('Comptes', cible._row, cible);
+    return etat_(moi);
+  },
+};
+
+// ───────────────────────── État renvoyé à la page ─────────────────────────
+
+function etat_(moi) {
+  const persos = rows_('Personnages');
+  const persoParId = {};
+  persos.forEach((p) => { persoParId[p.id] = p; });
+  const inscriptions = rows_('Inscriptions');
+
+  const evenements = rows_('Evenements').map((e) => ({
+    id: e.id,
+    title: e.titre,
+    type: e.type,
+    date: e.date,
+    time: e.heure,
+    cap: Number(e.places) || 0,
+    ilvl: Number(e.ilvl) || 0,
+    desc: e.description,
+    signups: inscriptions
+      .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
+      .map((i) => {
+        const p = persoParId[i.perso_id];
+        return {
+          id: i.id,
+          mine: !!moi && i.compte_id === moi.id,
+          charId: p.id,
+          pseudo: p.nom,
+          cls: p.classe,
+          race: p.race,
+          faction: p.faction,
+          spec: i.spe,
+          role: i.role,
+          status: i.statut,
+        };
+      }),
+  }));
+
+  let me = null;
+  let comptes;
+  if (moi) {
+    me = {
+      id: moi.id,
+      nom: moi.nom,
+      role: moi.role,
+      characters: persos.filter((p) => p.compte_id === moi.id).map(persoPublic_),
+    };
+    if (moi.role === 'admin') {
+      comptes = rows_('Comptes').map((c) => ({
+        id: c.id,
+        nom: c.nom,
+        role: c.role,
+        creeLe: c.cree_le,
+        persos: persos.filter((p) => p.compte_id === c.id).map((p) => p.nom),
+      }));
+    }
+  }
+  const res = { events: evenements, me: me };
+  if (comptes) res.comptes = comptes;
+  return res;
+}
+
+function persoPublic_(p) {
+  return { id: p.id, name: p.nom, faction: p.faction, race: p.race, cls: p.classe, spec: p.spe };
+}
+
+// ───────────────────────── Règles métier ─────────────────────────
+
+function auth_(jeton) {
+  if (!jeton) return null;
+  const s = rows_('Sessions').find((x) => x.jeton === jeton);
+  if (!s) return null;
+  return rows_('Comptes').find((c) => c.id === s.compte_id) || null;
+}
+
+function exigeCompte_(req) {
+  const moi = auth_(req.jeton);
+  if (!moi) fail_('Ta session a expiré, reconnecte-toi.');
+  return moi;
+}
+
+function exigeRole_(req, roles) {
+  const moi = exigeCompte_(req);
+  if (!roles.includes(moi.role)) fail_('Tu n\'as pas les droits pour cette action.');
+  return moi;
+}
+
+function nouvelleSession_(compteId) {
+  const jeton = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
+  insert_('Sessions', { jeton: jeton, compte_id: compteId, cree_le: maintenant_() });
+  return jeton;
+}
+
+function creerOuMajPerso_(moi, d) {
+  const perso = {
+    nom: texte_(d.name, 'Nom du personnage', 2, 24),
+    faction: FACTIONS.includes(d.faction) ? d.faction : fail_('Faction invalide.'),
+    race: texte_(d.race, 'Race', 1, 40),
+    classe: texte_(d.cls, 'Classe', 1, 40),
+    spe: texte_(d.spec, 'Spécialisation', 1, 40),
+  };
+  const persos = rows_('Personnages');
+  const doublon = persos.find((p) => p.compte_id === moi.id && p.nom.toLowerCase() === perso.nom.toLowerCase() && p.id !== d.id);
+  if (doublon) fail_('Tu as déjà un personnage nommé « ' + doublon.nom + ' ».');
+  if (d.id) {
+    const ancien = persos.find((p) => p.id === d.id && p.compte_id === moi.id);
+    if (!ancien) fail_('Personnage introuvable.');
+    const maj = Object.assign({}, ancien, perso);
+    update_('Personnages', ancien._row, maj);
+    return maj;
+  }
+  const nouveau = Object.assign({ id: newId_('p_'), compte_id: moi.id, cree_le: maintenant_() }, perso);
+  insert_('Personnages', nouveau);
+  return nouveau;
+}
+
+function lireEvenement_(d) {
+  const date = String(d.date || '');
+  const heure = String(d.time || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('Date invalide.');
+  if (!/^\d{2}:\d{2}$/.test(heure)) fail_('Heure invalide.');
+  return {
+    titre: texte_(d.title, 'Titre', 1, 64),
+    type: TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type d\'événement invalide.'),
+    date: date,
+    heure: heure,
+    places: String(Math.max(0, Math.min(40, Number(d.cap) || 0))),
+    ilvl: String(Math.max(0, Math.min(999, Number(d.ilvl) || 0))),
+    description: String(d.desc || '').slice(0, 400),
+  };
+}
+
+function texte_(v, libelle, min, max) {
+  const s = String(v == null ? '' : v).trim();
+  if (s.length < min) fail_(libelle + ' : champ obligatoire' + (min > 1 ? ' (' + min + ' caractères minimum).' : '.'));
+  if (s.length > max) fail_(libelle + ' : ' + max + ' caractères maximum.');
+  return s;
+}
+
+function hash_(sel, code) {
+  const octets = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sel + '|' + code, Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(octets);
+}
+
+function newId_(prefixe) {
+  return prefixe + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+}
+
+function maintenant_() {
+  return new Date().toISOString();
+}
+
+// ───────────────────────── Accès au Google Sheet ─────────────────────────
+// Toutes les cellules sont stockées en texte brut, pour que Sheets ne
+// transforme pas les dates ("2026-12-01") ou heures ("21:00") en nombres.
+
+function table_(nom) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(nom);
+  if (!sh) {
+    const cols = TABLES[nom];
+    sh = ss.insertSheet(nom);
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function rows_(nom) {
+  const cols = TABLES[nom];
+  const sh = table_(nom);
+  const n = sh.getLastRow();
+  if (n < 2) return [];
+  const vals = sh.getRange(2, 1, n - 1, cols.length).getDisplayValues();
+  const out = [];
+  vals.forEach((r, i) => {
+    if (!r[0]) return;
+    const o = { _row: i + 2 };
+    cols.forEach((c, j) => { o[c] = r[j]; });
+    out.push(o);
+  });
+  return out;
+}
+
+function ligne_(nom, obj) {
+  return TABLES[nom].map((c) => (obj[c] == null ? '' : String(obj[c])));
+}
+
+function insert_(nom, obj) {
+  const sh = table_(nom);
+  const cols = TABLES[nom];
+  const row = sh.getLastRow() + 1;
+  if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
+  sh.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues([ligne_(nom, obj)]);
+}
+
+function update_(nom, row, obj) {
+  const sh = table_(nom);
+  const cols = TABLES[nom];
+  sh.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues([ligne_(nom, obj)]);
+}
+
+function remove_(nom, lignes) {
+  if (!lignes.length) return;
+  const sh = table_(nom);
+  lignes.map((l) => l._row).sort((a, b) => b - a).forEach((r) => sh.deleteRow(r));
+}
