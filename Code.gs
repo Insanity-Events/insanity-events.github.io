@@ -1,3 +1,4 @@
+/** @OnlyCurrentDoc */
 /**
  * WoW Event Registration — backend Google Apps Script
  * ----------------------------------------------------
