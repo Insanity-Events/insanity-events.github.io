@@ -144,23 +144,23 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
             </label>
           }
 
-          {(form.type === "raid" || form.type === "mythic") &&
+          {(form.type === "raid" || form.type === "mythic" || form.type === "social" && window.SOCIAL_GROUPS.length > 0) &&
           <div className="field-row">
               <label className="field">
-                <span className="field-label">{form.type === "raid" ? "Raid" : "Donjon"}</span>
+                <span className="field-label">{form.type === "raid" ? "Raid" : form.type === "mythic" ? "Donjon" : "Catégorie"}</span>
                 <select className="inp" value={form.zone} onChange={(e) => {
                 const z = e.target.value;
                 setForm((f) => {const n = { ...f, zone: z };if (!f.title.trim() || f.title === autoTitle(f)) n.title = autoTitle(n);return n;});
               }}>
                   <option value="">— Autre (titre libre) —</option>
-                  {(form.type === "raid" ? window.RAID_GROUPS : window.DUNGEON_GROUPS).map((g) =>
-                <optgroup key={g.label} label={g.label}>
+                  {(form.type === "raid" ? window.RAID_GROUPS : form.type === "mythic" ? window.DUNGEON_GROUPS : window.SOCIAL_GROUPS).map((g) =>
+                <optgroup key={g.label} label={g.label || "—"}>
                       {g.items.map((z) => <option key={z} value={z}>{z}</option>)}
                     </optgroup>
                 )}
                 </select>
               </label>
-              <label className="field">
+              {window.DIFFICULTIES[form.type] && <label className="field">
                 <span className="field-label">Difficulté</span>
                 <select className="inp" value={form.difficulty} onChange={(e) => {
                 const d = e.target.value;
@@ -174,7 +174,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                   <option value="">— Choisir —</option>
                   {window.DIFFICULTIES[form.type].map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
-              </label>
+              </label>}
             </div>
           }
 

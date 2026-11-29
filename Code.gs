@@ -24,6 +24,7 @@ const TABLES = {
   Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe'],
   Parametres: ['cle', 'valeur'],
+  Categories: ['id', 'type', 'groupe', 'nom', 'mode', 'par_faction', 'taille', 'ordre', 'actif'],
 };
 
 const PARAMETRES_DEFAUT = {
@@ -43,29 +44,67 @@ const DIFFICULTES = {
   mythic: ['Normal', 'Héroïque', 'Mythique'],
 };
 
-// Zones JcJ.
-//   mode 'bg'    : deux factions face à face, parFaction joueurs chacune (0 = illimité)
-//   mode 'solo'  : terrain d'entraînement, une seule faction choisie à la création
-//   mode 'arene' : équipes de `taille` joueurs, factions mélangées, nombre d'équipes illimité
+// Catalogue des catégories (onglet « Categories », administrable depuis le site).
+// Pour le JcJ, chaque zone a un mode :
+//   'bg'    : deux factions face à face, par_faction joueurs chacune (0 = illimité)
+//   'solo'  : terrain d'entraînement, une seule faction choisie à la création
+//   'arene' : équipes de `taille` joueurs, factions mélangées, nombre d'équipes illimité
 // Règle de rôles en JcJ : pas de tank, 1 soigneur par groupe (ou par équipe).
-const ZONES_JCJ = {};
-[
-  ['bg', 10, 5, ['Goulet des Chanteguerres', 'La Bataille de Gilnéas', "Mines d'Éclargent", 'Pics-Jumeaux', "Ravin d'Abondabîme", 'Rivage Bouillonnant', 'Temple de Kotmogu']],
-  ['bg', 15, 5, ["Bassin d'Arathi", 'Gorge des Vents Caverneux', 'Œil du Cyclone', 'Rivage des Anciens']],
-  ['bg', 25, 5, ['Ashran']],
-  ['bg', 40, 5, ['Colline Meurtrière', 'Île des Conquérants', "Joug d'Hiver", "Vallée d'Altérac"]],
-  ['bg', 3, 3, ['Exploration des îles']],
-  ['bg', 0, 5, ['JcJ libre']],
-  ['solo', 10, 5, ["Bassin d'Arathi (entraînement)", "Mines d'Éclargent (entraînement)", 'La Bataille de Gilnéas (entraînement)']],
-  ['solo', 3, 3, ['Arène 3c3 (entraînement)']],
-  ['arene', 0, 2, ['Arène 2c2']],
-  ['arene', 0, 3, ['Arène 3c3']],
-  ['arene', 0, 5, ['Arène 5c5']],
-].forEach(([mode, parFaction, taille, noms]) => noms.forEach((n) => { ZONES_JCJ[n] = { mode: mode, parFaction: parFaction, taille: taille }; }));
+const MODES_JCJ = ['bg', 'solo', 'arene'];
+const CATALOGUE_DEFAUT = [
+  // [type, groupe, [noms], mode, par_faction, taille]
+  ['raid', 'Midnight — saison 1', ['La flèche du Vide', 'La faille du Rêve', "La marche sur Quel'Danas"]],
+  ['raid', 'Midnight — saison 2', ["L'abîme Venimeux", "Le Déliement de Kith'ix"]],
+  ['mythic', 'Midnight', ["L'Autel des crochets", 'La flèche de Coursevent', 'La terrasse des Magistères', "L'Allée du meurtre", "L'antre de Nalorakk", 'Les cavernes de Maisara', 'Le val Aveuglant', 'Le point-nexus Xenas', "L'arène de la Cicatrice du Vide"]],
+  ['mythic', 'Rotation mythique + (anciennes extensions)', ["Académie d'Algeth'ar", "Bassins de l'Essence rubis", 'Fosse de Saron', 'Orée-du-Ciel', 'Repos des rois', 'Siège du triumvirat', 'Temple de Sephraliss']],
+  ['pvp', 'Champs de bataille — 20 joueurs (10 par faction)', ['Goulet des Chanteguerres', 'La Bataille de Gilnéas', "Mines d'Éclargent", 'Pics-Jumeaux', "Ravin d'Abondabîme", 'Rivage Bouillonnant', 'Temple de Kotmogu'], 'bg', 10, 5],
+  ['pvp', 'Champs de bataille — 30 joueurs (15 par faction)', ["Bassin d'Arathi", 'Gorge des Vents Caverneux', 'Œil du Cyclone', 'Rivage des Anciens'], 'bg', 15, 5],
+  ['pvp', 'Champ de bataille — 50 joueurs (25 par faction)', ['Ashran'], 'bg', 25, 5],
+  ['pvp', 'Champs de bataille — 80 joueurs (40 par faction)', ['Colline Meurtrière', 'Île des Conquérants', "Joug d'Hiver", "Vallée d'Altérac"], 'bg', 40, 5],
+  ['pvp', 'Exploration des îles — 6 joueurs (3 par faction)', ['Exploration des îles'], 'bg', 3, 3],
+  ['pvp', 'JcJ libre — illimité', ['JcJ libre'], 'bg', 0, 5],
+  ['pvp', "Terrain d'entraînement — une seule faction", ["Bassin d'Arathi (entraînement)", "Mines d'Éclargent (entraînement)", 'La Bataille de Gilnéas (entraînement)'], 'solo', 10, 5],
+  ['pvp', "Terrain d'entraînement — arène, une seule faction", ['Arène 3c3 (entraînement)'], 'solo', 3, 3],
+  ['pvp', 'Arènes — équipes illimitées', ['Arène 2c2'], 'arene', 0, 2],
+  ['pvp', 'Arènes — équipes illimitées', ['Arène 3c3'], 'arene', 0, 3],
+  ['pvp', 'Arènes — équipes illimitées', ['Arène 5c5'], 'arene', 0, 5],
+];
+
+// Remplit l'onglet Categories au premier usage, en une seule écriture.
+function catalogue_() {
+  let lignes = rows_('Categories');
+  if (!lignes.length) {
+    const nouvelles = [];
+    CATALOGUE_DEFAUT.forEach(([type, groupe, noms, mode, parFaction, taille]) => noms.forEach((nom) => {
+      nouvelles.push({ id: newId_('k_'), type: type, groupe: groupe, nom: nom, mode: mode || '',
+        par_faction: parFaction == null ? '' : String(parFaction), taille: taille == null ? '' : String(taille),
+        ordre: String(nouvelles.length + 1), actif: '1' });
+    }));
+    insertMany_('Categories', nouvelles);
+    lignes = rows_('Categories');
+  }
+  return lignes.sort((a, b) => Number(a.ordre) - Number(b.ordre));
+}
+
+// Zones JcJ (y compris masquées, pour que les événements existants gardent leurs règles)
+function zonesJcj_() {
+  if (MEMO._zones) return MEMO._zones;
+  const z = {};
+  catalogue_().filter((c) => c.type === 'pvp').forEach((c) => {
+    z[c.nom] = { mode: MODES_JCJ.includes(c.mode) ? c.mode : 'bg', parFaction: Number(c.par_faction) || 0, taille: Number(c.taille) || 5 };
+  });
+  MEMO._zones = z;
+  return z;
+}
+
+function categoriePublique_(c) {
+  return { id: c.id, type: c.type, group: c.groupe, name: c.nom, mode: c.mode || '', perSide: Number(c.par_faction) || 0,
+    groupSize: Number(c.taille) || 0, order: Number(c.ordre) || 0, active: c.actif !== '0' };
+}
 
 // effectif : nombre de joueurs concernés (sert pour les modes illimités)
 function regleJcj_(ev, effectif) {
-  const z = ZONES_JCJ[ev.zone];
+  const z = zonesJcj_()[ev.zone];
   const mode = z ? z.mode : 'bg';
   const parFaction = z ? z.parFaction : Math.ceil((Number(ev.places) || 0) / 2);
   const taille = z ? z.taille : Math.min(5, parFaction || 5);
@@ -91,7 +130,7 @@ function placerCamp_(liste, r) {
 function marquerRemplacants_(ev, signups) {
   const actifs = signups.filter((s) => s.status !== 'absent').sort((a, b) => a.ordre.localeCompare(b.ordre));
   if (ev.type === 'pvp') {
-    const mode = (ZONES_JCJ[ev.zone] || { mode: 'bg' }).mode;
+    const mode = (zonesJcj_()[ev.zone] || { mode: 'bg' }).mode;
     if (mode === 'arene') {
       placerCamp_(actifs, regleJcj_(ev, actifs.length));
     } else {
@@ -429,6 +468,75 @@ const ACTIONS = {
     return etat_(moi);
   },
 
+  // ---- Catégories d'événements (administrateur) ----
+  sauverCategorie(req) {
+    const moi = exigeRole_(req, ['admin']);
+    const d = req.categorie || {};
+    const type = TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type invalide.');
+    const nom = texte_(d.name, 'Nom', 2, 64);
+    const groupe = texte_(d.group, 'Groupe', 0, 80);
+    const tout = catalogue_();
+    if (tout.some((c) => c.type === type && c.nom.toLowerCase() === nom.toLowerCase() && c.id !== d.id)) fail_('« ' + nom + ' » existe déjà dans cette catégorie.');
+    let mode = '';
+    let parFaction = '';
+    let taille = '';
+    if (type === 'pvp') {
+      mode = MODES_JCJ.includes(d.mode) ? d.mode : fail_('Mode JcJ invalide.');
+      const pf = Number(d.perSide) || 0;
+      const t = Number(d.groupSize) || 0;
+      if (!Number.isInteger(pf) || pf < 0 || pf > 40) fail_('Joueurs par faction : entre 0 (illimité) et 40.');
+      if (!Number.isInteger(t) || t < 2 || t > 10) fail_('Taille des groupes : entre 2 et 10.');
+      if (mode === 'solo' && pf === 0) fail_('Un terrain d\'entraînement doit avoir un nombre de joueurs.');
+      parFaction = String(mode === 'arene' ? 0 : pf);
+      taille = String(t);
+    }
+    const ligne = { type: type, groupe: groupe, nom: nom, mode: mode, par_faction: parFaction, taille: taille, actif: d.active === false ? '0' : '1' };
+    if (d.id) {
+      const ancien = tout.find((c) => c.id === d.id);
+      if (!ancien) fail_('Catégorie introuvable.');
+      if (ancien.type !== type) fail_('Le type d\'une catégorie ne peut pas changer.');
+      update_('Categories', ancien._row, Object.assign({}, ancien, ligne));
+      // renommage : les événements existants suivent
+      if (ancien.nom !== nom) {
+        rows_('Evenements').filter((e) => e.type === type && e.zone === ancien.nom).forEach((e) => {
+          e.zone = nom;
+          update_('Evenements', e._row, e);
+        });
+      }
+    } else {
+      const ordre = tout.reduce((m, c) => Math.max(m, Number(c.ordre) || 0), 0) + 1;
+      insert_('Categories', Object.assign({ id: newId_('k_'), ordre: String(ordre) }, ligne));
+    }
+    return etat_(moi);
+  },
+
+  supprimerCategorie(req) {
+    const moi = exigeRole_(req, ['admin']);
+    const c = catalogue_().find((x) => x.id === req.id);
+    if (!c) fail_('Catégorie introuvable.');
+    remove_('Categories', [c]);
+    return etat_(moi);
+  },
+
+  deplacerCategorie(req) {
+    const moi = exigeRole_(req, ['admin']);
+    const liste = catalogue_();
+    const c = liste.find((x) => x.id === req.id);
+    if (!c) fail_('Catégorie introuvable.');
+    const memeType = liste.filter((x) => x.type === c.type && x.groupe === c.groupe);
+    const i = memeType.indexOf(c);
+    const voisin = memeType[i + (req.sens === 'haut' ? -1 : 1)];
+    if (voisin) {
+      const o = c.ordre;
+      c.ordre = voisin.ordre;
+      voisin.ordre = o;
+      if (c.ordre === voisin.ordre) c.ordre = String(Number(c.ordre) + (req.sens === 'haut' ? -0.5 : 0.5));
+      update_('Categories', c._row, c);
+      update_('Categories', voisin._row, voisin);
+    }
+    return etat_(moi);
+  },
+
   sauverParametres(req) {
     const moi = exigeRole_(req, ['admin']);
     const valeurs = {
@@ -534,7 +642,7 @@ function etat_(moi) {
       }));
     }
   }
-  const res = { events: evenements, me: me, site: parametresSite_() };
+  const res = { events: evenements, me: me, site: parametresSite_(), catalogue: catalogue_().map(categoriePublique_) };
   if (comptes) res.comptes = comptes;
   if (ROLES_STAFF.includes(moi.role)) res.codeInvitation = codeInvitation_();
   return res;
@@ -644,14 +752,14 @@ function lireEvenement_(d) {
   if (type !== 'pvp') {
     // raid, donjon, autre : réservé à une faction ou ouvert aux deux
     faction = d.faction ? (FACTIONS.includes(d.faction) ? d.faction : fail_('Faction invalide.')) : '';
+    zone = String(d.zone || '').trim().slice(0, 64);
     if (type === 'raid' || type === 'mythic') {
-      zone = String(d.zone || '').trim().slice(0, 64);
       difficulte = d.difficulty ? (DIFFICULTES[type].includes(d.difficulty) ? d.difficulty : fail_('Difficulté invalide.')) : '';
     }
   }
   if (type === 'pvp') {
     zone = String(d.zone || '');
-    const z = ZONES_JCJ[zone];
+    const z = zonesJcj_()[zone];
     if (!z) fail_('Choisis une zone JcJ.');
     if (z.mode === 'solo') {
       faction = FACTIONS.includes(d.faction) ? d.faction : fail_('Choisis la faction de l\'entraînement (Horde ou Alliance).');
@@ -797,6 +905,19 @@ function insert_(nom, obj) {
   if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
   sh.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues([ligne_(nom, obj)]);
   delete MEMO[nom];
+  delete MEMO._zones;
+}
+
+// Insère plusieurs lignes d'un coup (une seule écriture dans le Sheet)
+function insertMany_(nom, objs) {
+  if (!objs.length) return;
+  const sh = table_(nom);
+  const cols = TABLES[nom];
+  const row = sh.getLastRow() + 1;
+  if (row + objs.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), objs.length + 50);
+  sh.getRange(row, 1, objs.length, cols.length).setNumberFormat('@').setValues(objs.map((o) => ligne_(nom, o)));
+  delete MEMO[nom];
+  delete MEMO._zones;
 }
 
 function update_(nom, row, obj) {
@@ -804,6 +925,7 @@ function update_(nom, row, obj) {
   const cols = TABLES[nom];
   sh.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues([ligne_(nom, obj)]);
   delete MEMO[nom];
+  delete MEMO._zones;
 }
 
 function remove_(nom, lignes) {
@@ -811,4 +933,5 @@ function remove_(nom, lignes) {
   const sh = table_(nom);
   lignes.map((l) => l._row).sort((a, b) => b - a).forEach((r) => sh.deleteRow(r));
   delete MEMO[nom];
+  delete MEMO._zones;
 }

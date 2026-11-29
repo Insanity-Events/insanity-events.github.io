@@ -63,6 +63,7 @@ function App() {
     setMe(data.me || null);
     setComptes(data.comptes || []);
     setCodeInvitation(data.codeInvitation || "");
+    if (data.catalogue) window.applyCatalogue(data.catalogue);
     if (data.site) {setSite(data.site);document.title = data.site.nom + " — Événements WoW";}
     if (data.me) window.markHasAccount();
     setLoaded(true);
@@ -139,6 +140,11 @@ function App() {
   const deleteEvent = (id) => act("supprimerEvenement", { id });
   const setRole = (compteId, role) => act("changerRole", { compteId, role });
   const saveInviteCode = (code, generer) => act("changerCodeInvitation", { code, generer });
+  const categoryActions = {
+    save: (categorie) => act("sauverCategorie", { categorie }),
+    remove: (id) => act("supprimerCategorie", { id }),
+    move: (id, sens) => act("deplacerCategorie", { id, sens }),
+  };
   const groupActions = {
     busy,
     move: (inscriptionId, groupe) => act("placerGroupe", { inscriptionId, groupe }).catch((e) => setLoadErr(e.message)),
@@ -212,7 +218,7 @@ function App() {
       <main className="organizer-main">
           <window.AdminPanel me={me} events={events} comptes={comptes} site={site} busy={busy} onSetRole={setRole}
           onResetCode={resetCode} onDeleteAccount={deleteAccount} onEditSignup={editSignup} onSaveSettings={saveSettings}
-          codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} />
+          codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions} />
         </main> :
 
       <main className="member">

@@ -169,7 +169,7 @@ PVP_ZONE_GROUPS.forEach((g) => g.zones.forEach((z) => {PVP_ZONES[z] = { mode: g.
 
 // Règle JcJ : count = nombre de joueurs concernés (sert pour les modes illimités).
 function pvpRule(ev, count) {
-  const z = PVP_ZONES[ev.zone];
+  const z = window.PVP_ZONES[ev.zone];
   const mode = z ? z.mode : "bg";
   const perSide = z ? z.perSide : Math.ceil((ev.cap || 0) / 2);
   const groupSize = z ? z.groupSize : Math.min(5, perSide || 5);
@@ -190,6 +190,29 @@ const DIFFICULTIES = {
   raid: ["Outil Raids", "Normal", "Héroïque", "Mythique"],
   mythic: ["Normal", "Héroïque", "Mythique"],
 };
+
+// Remplace les listes par défaut par le catalogue administrable (renvoyé par le serveur).
+// Les éléments masqués restent connus (règles JcJ des événements existants) mais ne sont plus proposés.
+function applyCatalogue(cat) {
+  if (!Array.isArray(cat) || !cat.length) return;
+  const groupsOf = (type) => {
+    const out = [];
+    cat.filter((c) => c.type === type && c.active).sort((a, b) => a.order - b.order).forEach((c) => {
+      let g = out.find((x) => x.label === (c.group || ""));
+      if (!g) {g = { label: c.group || "", items: [] };out.push(g);}
+      g.items.push(c.name);
+    });
+    return out;
+  };
+  window.CATALOGUE = cat;
+  window.RAID_GROUPS = groupsOf("raid");
+  window.DUNGEON_GROUPS = groupsOf("mythic");
+  window.SOCIAL_GROUPS = groupsOf("social");
+  window.PVP_ZONE_GROUPS = groupsOf("pvp").map((g) => ({ label: g.label || "Autres", zones: g.items }));
+  const zones = {};
+  cat.filter((c) => c.type === "pvp").forEach((c) => {zones[c.name] = { mode: c.mode || "bg", perSide: c.perSide || 0, groupSize: c.groupSize || 5 };});
+  window.PVP_ZONES = zones;
+}
 
 // Royaumes francophones (Europe). « Autre » permet d'en saisir un autre.
 const REALMS_FR = ["Arak-arahm", "Arathi", "Archimonde", "Chants éternels", "Cho'gall", "Confrérie du Thorium", "Conseil des Ombres",
@@ -313,6 +336,6 @@ const SEED_EVENTS = [
 ];
 
 Object.assign(window, {
-  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule, REALMS_FR, RAID_GROUPS, DUNGEON_GROUPS, DIFFICULTIES,
+  CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule, REALMS_FR, RAID_GROUPS, DUNGEON_GROUPS, DIFFICULTIES, applyCatalogue, SOCIAL_GROUPS: [],
   makeSignup, isoDate,
 });

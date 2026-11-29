@@ -6,6 +6,7 @@ const ADMIN_SECTIONS = [
   ["comptes", "Comptes", true],
   ["inscriptions", "Inscriptions", false],
   ["code", "Code d'invitation", false],
+  ["categories", "Catégories", true],
   ["parametres", "Paramètres", true]];
 
 
@@ -24,6 +25,7 @@ function AdminPanel(props) {
       {section === "comptes" && isAdmin && <AdminComptes {...props} />}
       {section === "inscriptions" && <AdminInscriptions {...props} />}
       {section === "code" && <AdminCode {...props} />}
+      {section === "categories" && isAdmin && <AdminCategories {...props} />}
       {section === "parametres" && isAdmin && <AdminParametres {...props} />}
     </div>);
 
@@ -302,6 +304,116 @@ function AdminCode({ codeInvitation, busy, onSaveInviteCode }) {
         {err && <div className="form-err">{err}</div>}
         <button type="submit" className="btn-primary" disabled={busy || !code.trim()}>Enregistrer ce code</button>
       </form>
+    </div>);
+}
+
+// ---------- Catégories d'événements (administrateur) ----------
+const CAT_TYPES = [["raid", "Raids"], ["mythic", "Donjons"], ["pvp", "JcJ"], ["social", "Autres événements"]];
+const PVP_MODES = { bg: "Horde contre Alliance", solo: "Terrain d'entraînement (une faction)", arene: "Arène (équipes mélangées)" };
+
+function emptyCat(type) {return { type, group: "", name: "", mode: "bg", perSide: 10, groupSize: 5, active: true };}
+
+function AdminCategories({ busy, categoryActions }) {
+  const [type, setType] = React.useState("raid");
+  const [form, setForm] = React.useState(null); // null | catégorie en cours d'édition
+  const [err, setErr] = React.useState("");
+  const [msg, setMsg] = React.useState("");
+  const cat = (window.CATALOGUE || []).filter((c) => c.type === type).sort((a, b) => a.order - b.order);
+  const groups = [];
+  cat.forEach((c) => {
+    let g = groups.find((x) => x.label === (c.group || ""));
+    if (!g) {g = { label: c.group || "", items: [] };groups.push(g);}
+    g.items.push(c);
+  });
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  async function run(p, ok) {
+    setErr("");setMsg("");
+    try {await p;if (ok) setMsg(ok);} catch (ex) {setErr(ex.message);}
+  }
+  async function submit(e) {
+    e.preventDefault();
+    if (!form.name.trim()) return setErr("Indique un nom.");
+    await run(categoryActions.save({ ...form, name: form.name.trim(), group: form.group.trim() }), form.id ? "Modification enregistrée." : "« " + form.name.trim() + " » ajouté.");
+    setForm(null);
+  }
+  const details = (c) => c.type !== "pvp" ? null :
+  c.mode === "arene" ? "Arène · équipes de " + c.groupSize :
+  (c.mode === "solo" ? "Entraînement · " : "") + (c.perSide ? c.perSide + " par faction" : "illimité") + " · groupes de " + c.groupSize;
+
+  return (
+    <div className="settings cat-admin">
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Catégories d'événements</h2>
+      <p className="admin-help">Ces listes alimentent les menus déroulants de l'onglet Organisateur. Renommer un élément met à jour les événements existants ; un élément masqué n'est plus proposé mais les anciens événements gardent leurs règles.</p>
+      <div className="seg" style={{ marginBottom: 16 }}>
+        {CAT_TYPES.map(([k, l]) => <button type="button" key={k} className={"seg-btn" + (type === k ? " on" : "")} onClick={() => {setType(k);setForm(null);setErr("");setMsg("");}}>{l}</button>)}
+      </div>
+      {msg && <div className="form-ok">{msg}</div>}
+      {err && <div className="form-err">{err}</div>}
+
+      {form ?
+      <form className="cat-form" onSubmit={submit}>
+          <h3 className="dash-title">{form.id ? "Modifier « " + form.name + " »" : "Ajouter un élément"}</h3>
+          <label className="field">
+            <span className="field-label">Groupe (titre de section dans la liste)</span>
+            <input className="inp" list="cat-groups" value={form.group} onChange={(e) => set({ group: e.target.value })} placeholder="Ex : Midnight — saison 3" maxLength={80} />
+            <datalist id="cat-groups">{groups.map((g) => <option key={g.label} value={g.label} />)}</datalist>
+          </label>
+          <label className="field">
+            <span className="field-label">Nom</span>
+            <input className="inp" value={form.name} onChange={(e) => set({ name: e.target.value })} maxLength={64} autoFocus />
+          </label>
+          {type === "pvp" &&
+        <>
+              <label className="field">
+                <span className="field-label">Mode</span>
+                <select className="inp" value={form.mode} onChange={(e) => set({ mode: e.target.value })}>
+                  {Object.entries(PVP_MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </label>
+              <div className="field-row">
+                {form.mode !== "arene" &&
+            <label className="field">
+                    <span className="field-label">{form.mode === "solo" ? "Joueurs" : "Joueurs par faction (0 = illimité)"}</span>
+                    <input className="inp" type="number" min={form.mode === "solo" ? 1 : 0} max="40" value={form.perSide} onChange={(e) => set({ perSide: e.target.value })} />
+                  </label>
+            }
+                <label className="field">
+                  <span className="field-label">{form.mode === "arene" ? "Joueurs par équipe" : "Taille des groupes"}</span>
+                  <input className="inp" type="number" min="2" max="10" value={form.groupSize} onChange={(e) => set({ groupSize: e.target.value })} />
+                </label>
+              </div>
+            </>
+        }
+          <div className="modal-actions">
+            <button type="button" className="oi-btn" onClick={() => setForm(null)}>Annuler</button>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
+          </div>
+        </form> :
+      <button type="button" className="btn-primary cat-add" onClick={() => {setForm(emptyCat(type));setErr("");setMsg("");}}>+ Ajouter dans « {CAT_TYPES.find((t) => t[0] === type)[1]} »</button>
+      }
+
+      {groups.length === 0 && <div className="org-empty">Aucun élément pour l'instant.</div>}
+      {groups.map((g) =>
+      <div key={g.label} className="cat-group">
+          <div className="cat-group-title">{g.label || "Sans groupe"}</div>
+          {g.items.map((c, i) =>
+        <div key={c.id} className={"cat-item" + (c.active ? "" : " hidden-cat")}>
+              <div className="cat-main">
+                <span className="cat-name">{c.name}</span>
+                {details(c) && <span className="cat-meta">{details(c)}</span>}
+                {!c.active && <span className="cat-badge">masqué</span>}
+              </div>
+              <button type="button" className="oi-btn" disabled={busy || i === 0} onClick={() => run(categoryActions.move(c.id, "haut"))} title="Monter">↑</button>
+              <button type="button" className="oi-btn" disabled={busy || i === g.items.length - 1} onClick={() => run(categoryActions.move(c.id, "bas"))} title="Descendre">↓</button>
+              <button type="button" className="oi-btn" onClick={() => {setForm({ ...c });setErr("");setMsg("");}}>Modifier</button>
+              <button type="button" className="oi-btn" disabled={busy} onClick={() => run(categoryActions.save({ ...c, active: !c.active }), c.active ? "« " + c.name + " » est masqué." : "« " + c.name + " » est de nouveau proposé.")}>{c.active ? "Masquer" : "Afficher"}</button>
+              <button type="button" className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer définitivement « " + c.name + " » ? Les événements existants restent, mais " + (c.type === "pvp" ? "perdront leurs règles de zone." : "ne seront plus reliés à la liste.") + " Pour simplement ne plus le proposer, utilise « Masquer »."))
+                run(categoryActions.remove(c.id), "« " + c.name + " » supprimé.");}}>Suppr.</button>
+            </div>
+        )}
+        </div>
+      )}
     </div>);
 }
 
