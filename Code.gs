@@ -4,12 +4,12 @@
  * ----------------------------------------------------
  * Ce script est lié au Google Sheet qui sert de base de données.
  * Il crée lui-même les onglets nécessaires au premier appel :
- *   Comptes, Sessions, Personnages, Evenements, Inscriptions
+ *   Comptes, Sessions, Personnages, Evenements, Inscriptions, Parametres
  *
  * Rôles possibles (colonne "role" de l'onglet Comptes) :
  *   membre       → Espace membre uniquement
  *   organisateur → Espace membre + Organisateur
- *   admin        → tout, + gestion des rôles (onglet Membres)
+ *   admin        → tout, + onglet Administration
  * Le tout premier compte créé devient automatiquement admin.
  *
  * Déploiement : Déployer → Nouveau déploiement → Application Web
@@ -23,6 +23,12 @@ const TABLES = {
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le'],
   Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le'],
+  Parametres: ['cle', 'valeur'],
+};
+
+const PARAMETRES_DEFAUT = {
+  nom_site: 'Communauté Insanity',
+  sous_titre: 'Planning des événements de la communauté',
 };
 
 const ROLES_COMPTE = ['membre', 'organisateur', 'admin'];
@@ -208,6 +214,75 @@ const ACTIONS = {
     return etat_(moi);
   },
 
+  changerCode(req) {
+    const moi = exigeCompte_(req);
+    if (hash_(moi.sel, String(req.ancien || '')) !== moi.empreinte) fail_('Code actuel incorrect.');
+    const code = String(req.nouveau || '');
+    if (code.length < 4) fail_('Le nouveau code doit faire au moins 4 caractères.');
+    if (code.length > 64) fail_('Le nouveau code est trop long.');
+    moi.sel = Utilities.getUuid();
+    moi.empreinte = hash_(moi.sel, code);
+    update_('Comptes', moi._row, moi);
+    return etat_(moi);
+  },
+
+  reinitialiserCode(req) {
+    const moi = exigeRole_(req, ['admin']);
+    if (req.compteId === moi.id) fail_('Utilise « Changer mon code » pour ton propre compte.');
+    const cible = rows_('Comptes').find((c) => c.id === req.compteId);
+    if (!cible) fail_('Compte introuvable.');
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i++) code += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+    cible.sel = Utilities.getUuid();
+    cible.empreinte = hash_(cible.sel, code);
+    update_('Comptes', cible._row, cible);
+    remove_('Sessions', rows_('Sessions').filter((x) => x.compte_id === cible.id));
+    return Object.assign({ codeTemporaire: code }, etat_(moi));
+  },
+
+  supprimerCompte(req) {
+    const moi = exigeRole_(req, ['admin']);
+    if (req.compteId === moi.id) fail_('Tu ne peux pas supprimer ton propre compte.');
+    const cible = rows_('Comptes').find((c) => c.id === req.compteId);
+    if (!cible) fail_('Compte introuvable.');
+    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.compte_id === cible.id));
+    remove_('Personnages', rows_('Personnages').filter((p) => p.compte_id === cible.id));
+    remove_('Sessions', rows_('Sessions').filter((x) => x.compte_id === cible.id));
+    remove_('Comptes', [cible]);
+    return etat_(moi);
+  },
+
+  modifierInscription(req) {
+    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId);
+    if (!ins) fail_('Inscription introuvable.');
+    if (req.retirer) {
+      remove_('Inscriptions', [ins]);
+    } else {
+      if (!STATUTS.includes(req.statut)) fail_('Statut invalide.');
+      ins.statut = req.statut;
+      ins.maj_le = maintenant_();
+      update_('Inscriptions', ins._row, ins);
+    }
+    return etat_(moi);
+  },
+
+  sauverParametres(req) {
+    const moi = exigeRole_(req, ['admin']);
+    const valeurs = {
+      nom_site: texte_(req.nom, 'Nom du site', 2, 48),
+      sous_titre: texte_(req.sousTitre, 'Sous-titre', 0, 96),
+    };
+    const lignes = rows_('Parametres');
+    Object.keys(valeurs).forEach((cle) => {
+      const l = lignes.find((x) => x.cle === cle);
+      if (l) update_('Parametres', l._row, { cle: cle, valeur: valeurs[cle] });
+      else insert_('Parametres', { cle: cle, valeur: valeurs[cle] });
+    });
+    return etat_(moi);
+  },
+
   changerRole(req) {
     const moi = exigeRole_(req, ['admin']);
     if (!ROLES_COMPTE.includes(req.role)) fail_('Rôle invalide.');
@@ -227,6 +302,10 @@ function etat_(moi) {
   const persoParId = {};
   persos.forEach((p) => { persoParId[p.id] = p; });
   const inscriptions = rows_('Inscriptions');
+  const gestion = !!moi && (moi.role === 'organisateur' || moi.role === 'admin');
+  const tousComptes = gestion ? rows_('Comptes') : [];
+  const nomCompte = {};
+  tousComptes.forEach((c) => { nomCompte[c.id] = c.nom; });
 
   const evenements = rows_('Evenements').map((e) => ({
     id: e.id,
@@ -241,7 +320,7 @@ function etat_(moi) {
       .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
       .map((i) => {
         const p = persoParId[i.perso_id];
-        return {
+        const s = {
           id: i.id,
           mine: !!moi && i.compte_id === moi.id,
           charId: p.id,
@@ -253,6 +332,11 @@ function etat_(moi) {
           role: i.role,
           status: i.statut,
         };
+        if (gestion) {
+          s.compte = nomCompte[i.compte_id] || '?';
+          s.majLe = i.maj_le;
+        }
+        return s;
       }),
   }));
 
@@ -266,16 +350,19 @@ function etat_(moi) {
       characters: persos.filter((p) => p.compte_id === moi.id).map(persoPublic_),
     };
     if (moi.role === 'admin') {
-      comptes = rows_('Comptes').map((c) => ({
+      comptes = tousComptes.map((c) => ({
         id: c.id,
         nom: c.nom,
         role: c.role,
         creeLe: c.cree_le,
-        persos: persos.filter((p) => p.compte_id === c.id).map((p) => p.nom),
+        persos: persos.filter((p) => p.compte_id === c.id).map(persoPublic_),
+        inscriptions: inscriptions.filter((i) => i.compte_id === c.id).length,
       }));
     }
   }
-  const res = { events: evenements, me: me };
+  const params = Object.assign({}, PARAMETRES_DEFAUT);
+  rows_('Parametres').forEach((p) => { params[p.cle] = p.valeur; });
+  const res = { events: evenements, me: me, site: { nom: params.nom_site, sousTitre: params.sous_titre } };
   if (comptes) res.comptes = comptes;
   return res;
 }

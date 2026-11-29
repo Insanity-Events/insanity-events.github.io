@@ -42,6 +42,7 @@ function App() {
   const [events, setEvents] = uS([]);
   const [me, setMe] = uS(null);
   const [comptes, setComptes] = uS([]);
+  const [site, setSite] = uS({ nom: "Communauté Insanity", sousTitre: "Planning des événements de la communauté" });
   const [loaded, setLoaded] = uS(false);
   const [loadErr, setLoadErr] = uS("");
   const [busy, setBusy] = uS(false);
@@ -58,6 +59,8 @@ function App() {
     setEvents(data.events || []);
     setMe(data.me || null);
     setComptes(data.comptes || []);
+    if (data.site) {setSite(data.site);document.title = data.site.nom + " — Événements WoW";}
+    if (data.me) window.markHasAccount();
     setLoaded(true);
     setLoadErr("");
   }
@@ -130,6 +133,11 @@ function App() {
   const updateEvent = (id, payload) => act("modifierEvenement", { id, evenement: payload });
   const deleteEvent = (id) => act("supprimerEvenement", { id });
   const setRole = (compteId, role) => act("changerRole", { compteId, role });
+  const resetCode = (compteId) => act("reinitialiserCode", { compteId });
+  const deleteAccount = (compteId) => act("supprimerCompte", { compteId });
+  const editSignup = (inscriptionId, payload) => act("modifierInscription", { inscriptionId, ...payload });
+  const saveSettings = (nom, sousTitre) => act("sauverParametres", { nom, sousTitre });
+  const changeCode = (ancien, nouveau) => act("changerCode", { ancien, nouveau });
 
   const themeVars = THEMES[t.theme] || THEMES.Nocturne;
   const rootStyle = { ...themeVars, "--gold": t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont };
@@ -141,15 +149,15 @@ function App() {
         <div className="brand">
           <span className="brand-sigil" style={{ borderColor: t.accent }}>⚔</span>
           <div className="brand-text">
-            <div className="brand-name" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Communauté Insanity</div>
-            <div className="brand-sub">Planning des événements de la communauté</div>
+            <div className="brand-name" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{site.nom}</div>
+            {site.sousTitre && <div className="brand-sub">{site.sousTitre}</div>}
           </div>
         </div>
         {allowed.length > 1 ?
         <nav className="viewnav">
             <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
             {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>}
-            {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Membres</button>}
+            {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Administration</button>}
           </nav> :
         <div style={{ marginLeft: "auto" }}></div>}
         {me ?
@@ -157,7 +165,7 @@ function App() {
             <span className="acc-avatar">{me.nom.slice(0, 1).toUpperCase()}</span>
             <span className="acc-chip-text"><span className="acc-chip-name">{me.nom}</span><span className="acc-chip-sub">{me.characters.length} perso{me.characters.length > 1 ? "s" : ""}</span></span>
           </button> :
-        <button className="reset-btn" onClick={() => setShowLogin(true)}>Se connecter</button>}
+        <button className="reset-btn login-btn" onClick={() => setShowLogin(true)}>Créer un compte / Se connecter</button>}
       </header>
 
       {loadErr && <div className="banner-err">{loadErr} <button className="oi-btn" onClick={refresh}>Réessayer</button></div>}
@@ -170,7 +178,8 @@ function App() {
 
       view === "admin" && allowed.includes("admin") ?
       <main className="organizer-main">
-          <window.AdminPanel me={me} comptes={comptes} busy={busy} onSetRole={setRole} />
+          <window.AdminPanel me={me} events={events} comptes={comptes} site={site} busy={busy} onSetRole={setRole}
+          onResetCode={resetCode} onDeleteAccount={deleteAccount} onEditSignup={editSignup} onSaveSettings={saveSettings} />
         </main> :
 
       <main className="member">
@@ -199,13 +208,13 @@ function App() {
       }
 
       {showLogin && !me &&
-      <window.Modal title="Connexion" onClose={() => setShowLogin(false)}>
+      <window.Modal title="Créer un compte / Se connecter" onClose={() => setShowLogin(false)}>
           <window.AuthBox onAuth={auth} busy={busy} />
         </window.Modal>
       }
       {showAccount && me &&
       <window.AccountModal me={me} busy={busy} onClose={() => setShowAccount(false)}
-      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} />
+      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} />
       }
 
       <TweaksPanel>

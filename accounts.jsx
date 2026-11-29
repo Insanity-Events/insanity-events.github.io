@@ -22,8 +22,12 @@ function Modal({ title, onClose, children }) {
 }
 
 // ---- Création de compte / connexion ----
+const LS_HAS_ACCOUNT = "wow_has_account_v1";
+function hasHadAccount() {try {return !!localStorage.getItem(LS_HAS_ACCOUNT);} catch (e) {return false;}}
+function markHasAccount() {try {localStorage.setItem(LS_HAS_ACCOUNT, "1");} catch (e) {}}
+
 function AuthBox({ onAuth, busy, intro }) {
-  const [mode, setMode] = React.useState("creer");
+  const [mode, setMode] = React.useState(() => hasHadAccount() ? "connexion" : "creer");
   const [nom, setNom] = React.useState("");
   const [code, setCode] = React.useState("");
   const [err, setErr] = React.useState("");
@@ -139,9 +143,17 @@ function validateCharacter(c) {
 function emptyCharacter() {return { name: "", faction: "Alliance", race: "", cls: "", spec: "" };}
 
 // ---- Fenêtre « Mon compte » : personnages + déconnexion ----
-function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout }) {
+function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode }) {
   const [edit, setEdit] = React.useState(null); // null | personnage en cours d'édition
   const [err, setErr] = React.useState("");
+  const [pwd, setPwd] = React.useState(null); // null | {ancien, nouveau}
+  const [pwdMsg, setPwdMsg] = React.useState("");
+
+  async function savePwd(e) {
+    e.preventDefault();
+    if (pwd.nouveau.length < 4) return setPwdMsg("Le nouveau code doit faire au moins 4 caractères.");
+    try {await onChangeCode(pwd.ancien, pwd.nouveau);setPwd(null);setPwdMsg("Code modifié.");} catch (ex) {setPwdMsg(ex.message);}
+  }
 
   async function save(e) {
     e.preventDefault();
@@ -194,48 +206,34 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout })
           })}
           </div>
           {err && <div className="form-err" style={{ marginTop: 12 }}>{err}</div>}
+
+          <div className="acc-section-head" style={{ marginTop: 22 }}>
+            <span className="field-label">Code secret</span>
+            {!pwd && <button className="oi-btn" onClick={() => {setPwd({ ancien: "", nouveau: "" });setPwdMsg("");}}>Changer mon code</button>}
+          </div>
+          {pwd &&
+        <form onSubmit={savePwd}>
+              <div className="field-row">
+                <label className="field">
+                  <span className="field-label">Code actuel (ou temporaire)</span>
+                  <input className="inp" type="password" value={pwd.ancien} onChange={(e) => setPwd({ ...pwd, ancien: e.target.value })} autoComplete="current-password" />
+                </label>
+                <label className="field">
+                  <span className="field-label">Nouveau code</span>
+                  <input className="inp" type="password" value={pwd.nouveau} onChange={(e) => setPwd({ ...pwd, nouveau: e.target.value })} autoComplete="new-password" />
+                </label>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="oi-btn" onClick={() => {setPwd(null);setPwdMsg("");}}>Annuler</button>
+                <button type="submit" className="btn-primary" disabled={busy}>Enregistrer</button>
+              </div>
+            </form>
+        }
+          {pwdMsg && <div className={pwdMsg === "Code modifié." ? "form-ok" : "form-err"} style={{ marginTop: 10 }}>{pwdMsg}</div>}
         </>
       }
     </Modal>);
 
 }
 
-// ---- Onglet « Membres » (administrateur) ----
-function AdminPanel({ me, comptes, busy, onSetRole }) {
-  const [err, setErr] = React.useState("");
-  const [filtre, setFiltre] = React.useState("");
-  const liste = comptes.
-  filter((c) => !filtre || (c.nom + " " + c.persos.join(" ")).toLowerCase().includes(filtre.toLowerCase())).
-  sort((a, b) => a.nom.localeCompare(b.nom));
-  return (
-    <div className="admin">
-      <div className="org-list-head">
-        <h2 className="panel-title" style={{ margin: 0, fontFamily: "\"Hanken Grotesk\"" }}>Membres et droits d'accès</h2>
-        <span className="org-count">{comptes.length}</span>
-        <input className="inp admin-filter" value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Rechercher un compte ou un personnage" />
-      </div>
-      <p className="admin-help">
-        <strong>Membre</strong> : Espace membre uniquement. <strong>Organisateur</strong> : Espace membre + Organisateur.
-        <strong> Administrateur</strong> : tout, y compris cette page.
-      </p>
-      {err && <div className="form-err">{err}</div>}
-      <div className="admin-table">
-        <div className="at-row at-head"><span>Compte</span><span>Personnages</span><span>Accès</span></div>
-        {liste.map((c) =>
-        <div key={c.id} className="at-row">
-            <span className="at-name">{c.nom}{c.id === me.id && <span className="at-you"> (toi)</span>}</span>
-            <span className="at-chars">{c.persos.length ? c.persos.join(", ") : "—"}</span>
-            <span>
-              <select className="inp at-select" value={c.role} disabled={busy || c.id === me.id}
-            onChange={(e) => {setErr("");onSetRole(c.id, e.target.value).catch((ex) => setErr(ex.message));}}>
-                {Object.entries(ROLE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </span>
-          </div>
-        )}
-      </div>
-    </div>);
-
-}
-
-Object.assign(window, { Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, AdminPanel, ROLE_LABELS });
+Object.assign(window, { Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });

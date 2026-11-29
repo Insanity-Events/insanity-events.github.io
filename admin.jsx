@@ -1,0 +1,308 @@
+// admin.jsx — onglet Administration : tableau de bord, comptes, inscriptions, paramètres
+
+const ADMIN_SECTIONS = [
+  ["dashboard", "Tableau de bord"],
+  ["comptes", "Comptes"],
+  ["inscriptions", "Inscriptions"],
+  ["parametres", "Paramètres"]];
+
+
+function AdminPanel(props) {
+  const [section, setSection] = React.useState("dashboard");
+  return (
+    <div className="admin">
+      <div className="admin-tabs">
+        {ADMIN_SECTIONS.map(([k, l]) =>
+        <button key={k} className={"admin-tab" + (section === k ? " on" : "")} onClick={() => setSection(k)}>{l}</button>
+        )}
+      </div>
+      {section === "dashboard" && <AdminDashboard {...props} goTo={setSection} />}
+      {section === "comptes" && <AdminComptes {...props} />}
+      {section === "inscriptions" && <AdminInscriptions {...props} />}
+      {section === "parametres" && <AdminParametres {...props} />}
+    </div>);
+
+}
+
+function fmtDateFr(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+}
+
+// ---------- Tableau de bord ----------
+function AdminDashboard({ events, comptes, goTo, onOpenEvent }) {
+  const today = window.todayISO();
+  const upcoming = events.filter((e) => e.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const past = events.filter((e) => e.date < today);
+  const persos = comptes.reduce((n, c) => n + c.persos.length, 0);
+  const staff = comptes.filter((c) => c.role !== "membre").length;
+  const upcomingSignups = upcoming.reduce((n, e) => n + e.signups.filter((s) => s.status !== "absent").length, 0);
+  const pastSignups = past.flatMap((e) => e.signups);
+  const presence = pastSignups.length ? Math.round(pastSignups.filter((s) => s.status === "confirmed").length / pastSignups.length * 100) : null;
+  const inactive = comptes.filter((c) => c.inscriptions === 0).length;
+
+  const classCount = {};
+  comptes.forEach((c) => c.persos.forEach((p) => {classCount[p.cls] = (classCount[p.cls] || 0) + 1;}));
+  const classes = Object.entries(classCount).sort((a, b) => b[1] - a[1]);
+  const maxClass = classes.length ? classes[0][1] : 1;
+
+  return (
+    <div className="dash">
+      <div className="stat-grid">
+        <StatTile label="Comptes" value={comptes.length} sub={staff + " organisateur" + (staff > 1 ? "s" : "") + " ou admin"} onClick={() => goTo("comptes")} />
+        <StatTile label="Personnages" value={persos} sub={comptes.length ? (persos / comptes.length).toFixed(1).replace(".", ",") + " par compte" : "—"} />
+        <StatTile label="Événements à venir" value={upcoming.length} sub={past.length + " passé" + (past.length > 1 ? "s" : "")} />
+        <StatTile label="Inscriptions à venir" value={upcomingSignups} sub="hors absents" onClick={() => goTo("inscriptions")} />
+        <StatTile label="Taux de présence" value={presence == null ? "—" : presence + " %"} sub="« Présent » sur les événements passés" />
+        <StatTile label="Comptes jamais inscrits" value={inactive} sub="à relancer ?" onClick={() => goTo("comptes")} />
+      </div>
+
+      <div className="dash-cols">
+        <div className="dash-card">
+          <h3 className="dash-title">Prochains événements</h3>
+          {upcoming.length === 0 && <div className="org-empty">Aucun événement à venir.</div>}
+          {upcoming.slice(0, 8).map((e) => {
+            const { by, total } = window.rosterCounts(e);
+            return (
+              <div key={e.id} className="dash-ev">
+                <div className="dash-ev-main">
+                  <div className="dash-ev-top"><window.TypeTag type={e.type} small /><span className="oi-date">{window.fmtShort(e.date)} · {e.time}</span></div>
+                  <div className="dash-ev-title">{e.title}</div>
+                  <div className="er-roles">
+                    <window.RoleChip role="tank" count={by.tank} />
+                    <window.RoleChip role="heal" count={by.heal} />
+                    <window.RoleChip role="dps" count={by.dps} />
+                  </div>
+                </div>
+                <div className="dash-ev-cap"><window.CapBar count={total} cap={e.cap} /></div>
+              </div>);
+
+          })}
+        </div>
+        <div className="dash-card">
+          <h3 className="dash-title">Classes jouées</h3>
+          {classes.length === 0 && <div className="org-empty">Aucun personnage enregistré.</div>}
+          {classes.map(([cls, n]) => {
+            const col = window.CLASSES[cls] ? window.CLASSES[cls].color : "#888";
+            return (
+              <div key={cls} className="cls-bar">
+                <span className="cls-bar-name">{cls}</span>
+                <span className="cls-bar-track"><span className="cls-bar-fill" style={{ width: n / maxClass * 100 + "%", background: col }}></span></span>
+                <span className="cls-bar-n">{n}</span>
+              </div>);
+
+          })}
+        </div>
+      </div>
+    </div>);
+
+}
+
+function StatTile({ label, value, sub, onClick }) {
+  return (
+    <button className={"stat-tile" + (onClick ? " link" : "")} onClick={onClick} disabled={!onClick} type="button">
+      <span className="stat-label">{label}</span>
+      <span className="stat-value">{value}</span>
+      {sub && <span className="stat-sub">{sub}</span>}
+    </button>);
+
+}
+
+// ---------- Comptes ----------
+function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccount }) {
+  const [err, setErr] = React.useState("");
+  const [filtre, setFiltre] = React.useState("");
+  const [open, setOpen] = React.useState(null);
+  const [reset, setReset] = React.useState(null); // {nom, code}
+
+  const liste = comptes.
+  filter((c) => !filtre || (c.nom + " " + c.persos.map((p) => p.name).join(" ")).toLowerCase().includes(filtre.toLowerCase())).
+  sort((a, b) => a.nom.localeCompare(b.nom));
+
+  async function doReset(c) {
+    if (!confirm("Générer un nouveau code temporaire pour « " + c.nom + " » ? Son code actuel ne fonctionnera plus.")) return;
+    setErr("");
+    try {const d = await onResetCode(c.id);setReset({ nom: c.nom, code: d.codeTemporaire });} catch (ex) {setErr(ex.message);}
+  }
+  async function doDelete(c) {
+    if (!confirm("Supprimer définitivement le compte « " + c.nom + " », ses " + c.persos.length + " personnage(s) et ses " + c.inscriptions + " inscription(s) ? C'est irréversible.")) return;
+    setErr("");
+    try {await onDeleteAccount(c.id);} catch (ex) {setErr(ex.message);}
+  }
+
+  return (
+    <div>
+      <div className="org-list-head">
+        <h2 className="panel-title" style={{ margin: 0, fontFamily: "\"Hanken Grotesk\"" }}>Comptes et droits d'accès</h2>
+        <span className="org-count">{comptes.length}</span>
+        <input className="inp admin-filter" value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Rechercher un compte ou un personnage" />
+      </div>
+      <p className="admin-help">
+        <strong>Membre</strong> : Espace membre uniquement. <strong>Organisateur</strong> : Espace membre + Organisateur.
+        <strong> Administrateur</strong> : tout, y compris cet onglet.
+      </p>
+      {reset &&
+      <div className="reset-box">
+          <div>Nouveau code temporaire pour <strong>{reset.nom}</strong> : <code className="reset-code">{reset.code}</code></div>
+          <div className="reset-hint">Transmets-le-lui (Discord, message privé). Il pourra le changer dans « Mon compte → Changer mon code ».</div>
+          <button className="oi-btn" onClick={() => setReset(null)}>OK</button>
+        </div>
+      }
+      {err && <div className="form-err">{err}</div>}
+      <div className="admin-table">
+        <div className="at-row at-head ac-row"><span>Compte</span><span>Personnages</span><span>Inscr.</span><span>Créé le</span><span>Accès</span><span></span></div>
+        {liste.map((c) => {
+          const self = c.id === me.id;
+          return (
+            <React.Fragment key={c.id}>
+              <div className={"at-row ac-row" + (open === c.id ? " open" : "")}>
+                <span className="at-name">
+                  <button className="ac-toggle" onClick={() => setOpen(open === c.id ? null : c.id)} aria-label="Détails">{open === c.id ? "▾" : "▸"}</button>
+                  {c.nom}{self && <span className="at-you"> (toi)</span>}
+                </span>
+                <span className="at-chars">
+                  {c.persos.length ? c.persos.map((p, i) =>
+                  <span key={p.id} style={{ color: window.CLASSES[p.cls] ? window.CLASSES[p.cls].color : undefined }}>{p.name}{i < c.persos.length - 1 ? ", " : ""}</span>
+                  ) : "—"}
+                </span>
+                <span className="at-num">{c.inscriptions}</span>
+                <span className="at-date">{fmtDateFr(c.creeLe)}</span>
+                <span>
+                  <select className="inp at-select" value={c.role} disabled={busy || self}
+                  onChange={(e) => {setErr("");onSetRole(c.id, e.target.value).catch((ex) => setErr(ex.message));}}>
+                    {Object.entries(window.ROLE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                </span>
+                <span className="ac-actions">
+                  {!self && <button className="oi-btn" disabled={busy} onClick={() => doReset(c)}>Code</button>}
+                  {!self && <button className="oi-btn danger" disabled={busy} onClick={() => doDelete(c)}>Suppr.</button>}
+                </span>
+              </div>
+              {open === c.id &&
+              <div className="ac-detail">
+                  {c.persos.length === 0 && <span className="at-chars">Aucun personnage.</span>}
+                  {c.persos.map((p) =>
+                <div key={p.id} className="ac-char">
+                      <window.ClassDot cls={p.cls} />
+                      <strong style={{ color: window.CLASSES[p.cls] ? window.CLASSES[p.cls].color : undefined }}>{p.name}</strong>
+                      <span className="at-chars">{p.race} · {p.cls} · {p.spec} · {p.faction}</span>
+                    </div>
+                )}
+                </div>
+              }
+            </React.Fragment>);
+
+        })}
+      </div>
+    </div>);
+
+}
+
+// ---------- Inscriptions ----------
+function AdminInscriptions({ events, busy, onEditSignup }) {
+  const today = window.todayISO();
+  const sorted = [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const def = (sorted.find((e) => e.date >= today) || sorted[sorted.length - 1] || {}).id || "";
+  const [evId, setEvId] = React.useState(def);
+  const [err, setErr] = React.useState("");
+  const ev = events.find((e) => e.id === evId) || events.find((e) => e.id === def);
+
+  if (!ev) return <div className="org-empty">Aucun événement pour le moment.</div>;
+  const order = { tank: 0, heal: 1, dps: 2 };
+  const stOrder = { confirmed: 0, tentative: 1, absent: 2 };
+  const signups = [...ev.signups].sort((a, b) => stOrder[a.status] - stOrder[b.status] || order[a.role] - order[b.role] || a.pseudo.localeCompare(b.pseudo));
+  const { by, total } = window.rosterCounts(ev);
+
+  function act(s, payload) {
+    setErr("");
+    onEditSignup(s.id, payload).catch((ex) => setErr(ex.message));
+  }
+
+  return (
+    <div>
+      <div className="org-list-head">
+        <h2 className="panel-title" style={{ margin: 0, fontFamily: "\"Hanken Grotesk\"" }}>Inscriptions</h2>
+        <select className="inp admin-filter" value={ev.id} onChange={(e) => setEvId(e.target.value)}>
+          {sorted.map((e) => <option key={e.id} value={e.id}>{window.fmtShort(e.date)} · {e.time} — {e.title}{e.date < today ? " (passé)" : ""}</option>)}
+        </select>
+      </div>
+      <div className="ins-summary">
+        <window.TypeTag type={ev.type} />
+        <span>{window.fmtLong(ev.date)} · {ev.time}</span>
+        <window.RoleChip role="tank" count={by.tank} />
+        <window.RoleChip role="heal" count={by.heal} />
+        <window.RoleChip role="dps" count={by.dps} />
+        <span className="ins-total">{total}{ev.cap ? " / " + ev.cap : ""} inscrits</span>
+      </div>
+      {err && <div className="form-err">{err}</div>}
+      {signups.length === 0 ?
+      <div className="org-empty">Personne n'est inscrit à cet événement.</div> :
+      <div className="admin-table">
+          <div className="at-row at-head in-row"><span>Personnage</span><span>Compte</span><span>Spé / rôle</span><span>Statut</span><span></span></div>
+          {signups.map((s) => {
+          const c = window.CLASSES[s.cls];
+          const r = window.ROLES[s.role];
+          return (
+            <div key={s.id} className="at-row in-row">
+                <span className="at-name"><window.ClassDot cls={s.cls} /> <span style={{ color: c ? c.color : undefined }}>{s.pseudo}</span></span>
+                <span className="at-chars">{s.compte || "—"}</span>
+                <span className="at-chars">{s.spec} {r && <span style={{ color: r.color }}>{r.glyph}</span>}</span>
+                <span>
+                  <select className="inp at-select" value={s.status} disabled={busy} onChange={(e) => act(s, { statut: e.target.value })}>
+                    {Object.entries(window.STATUSES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                </span>
+                <span className="ac-actions">
+                  <button className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Retirer " + s.pseudo + " de « " + ev.title + " » ?")) act(s, { retirer: true });}}>Retirer</button>
+                </span>
+              </div>);
+
+        })}
+        </div>
+      }
+    </div>);
+
+}
+
+// ---------- Paramètres ----------
+function AdminParametres({ site, busy, onSaveSettings }) {
+  const [nom, setNom] = React.useState(site.nom);
+  const [sousTitre, setSousTitre] = React.useState(site.sousTitre);
+  const [msg, setMsg] = React.useState("");
+  const [err, setErr] = React.useState("");
+
+  async function submit(e) {
+    e.preventDefault();
+    if (nom.trim().length < 2) return setErr("Le nom doit faire au moins 2 caractères.");
+    setErr("");
+    try {await onSaveSettings(nom.trim(), sousTitre.trim());setMsg("Paramètres enregistrés.");setTimeout(() => setMsg(""), 2600);} catch (ex) {setErr(ex.message);}
+  }
+
+  return (
+    <form className="settings" onSubmit={submit}>
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Paramètres du site</h2>
+      <label className="field">
+        <span className="field-label">Nom de la communauté</span>
+        <input className="inp" value={nom} onChange={(e) => setNom(e.target.value)} maxLength={48} />
+      </label>
+      <label className="field">
+        <span className="field-label">Sous-titre</span>
+        <input className="inp" value={sousTitre} onChange={(e) => setSousTitre(e.target.value)} maxLength={96} />
+      </label>
+      <div className="settings-preview">
+        <span className="brand-sigil">⚔</span>
+        <div>
+          <div className="brand-name" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{nom || "—"}</div>
+          <div className="brand-sub">{sousTitre}</div>
+        </div>
+      </div>
+      {msg && <div className="form-ok">{msg}</div>}
+      {err && <div className="form-err">{err}</div>}
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
+    </form>);
+
+}
+
+Object.assign(window, { AdminPanel });
