@@ -149,6 +149,9 @@ function App() {
     busy,
     move: (inscriptionId, groupe) => act("placerGroupe", { inscriptionId, groupe }).catch((e) => setLoadErr(e.message)),
     reset: (evenementId) => act("reinitialiserGroupes", { evenementId }).catch((e) => setLoadErr(e.message)),
+    saveManual: (evenementId, v) => act("ajouterJoueurManuel", { evenementId, inscriptionId: v.id, statut: v.status, commentaire: v.comment,
+      joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role } }),
+    removeManual: (inscriptionId) => act("modifierInscription", { inscriptionId, retirer: true }),
   };
   const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
   const deleteAccount = (compteId) => act("supprimerCompte", { compteId });
@@ -296,6 +299,7 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
         <div className="detail-roster">
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Roster</h2>
           <window.RosterView event={event} canManage={!!event.canEdit} groupActions={groupActions} />
+          {event.canEdit && groupActions && <window.ManualPlayers event={event} actions={groupActions} />}
         </div>
         <div className="detail-signup">
           <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />

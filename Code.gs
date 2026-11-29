@@ -22,7 +22,7 @@ const TABLES = {
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
   Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte'],
-  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe'],
+  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe', 'joueur_manuel'],
   Parametres: ['cle', 'valeur'],
   Categories: ['id', 'type', 'groupe', 'nom', 'mode', 'par_faction', 'taille', 'ordre', 'actif'],
 };
@@ -344,6 +344,58 @@ const ACTIONS = {
     return etat_(moi);
   },
 
+  // Joueur sans compte ajouté à la main par l'organisateur (création ou modification via inscriptionId).
+  ajouterJoueurManuel(req) {
+    const moi = exigeRole_(req, ROLES_ORGA);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
+    const j = req.joueur || {};
+    const joueur = {
+      nom: texte_(j.name, 'Nom du personnage', 2, 24),
+      royaume: String(j.realm || '').trim().slice(0, 40),
+      faction: FACTIONS.includes(j.faction) ? j.faction : fail_('Faction invalide.'),
+      classe: texte_(j.cls, 'Classe', 1, 40),
+      ajoute_par: moi.id,
+    };
+    const spe = texte_(j.spec, 'Spécialisation', 1, 40);
+    const role = ROLES_JEU.includes(j.role) ? j.role : fail_('Rôle invalide.');
+    const statut = STATUTS.includes(req.statut) ? req.statut : 'confirmed';
+    const commentaire = String(req.commentaire || '').trim().slice(0, 140);
+    if (ev.type === 'pvp' && role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
+    if (ev.faction && joueur.faction !== ev.faction) fail_('Cet événement est réservé à la faction ' + ev.faction + '.');
+
+    const toutes = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id);
+    let existante = null;
+    if (req.inscriptionId) {
+      existante = toutes.find((i) => i.id === req.inscriptionId && i.joueur_manuel);
+      if (!existante) fail_('Inscription introuvable.');
+    }
+    const cle = (x) => (x.nom + '-' + x.royaume).toLowerCase();
+    const doublon = toutes.some((i) => i.joueur_manuel && (!existante || i.id !== existante.id) && cle(lireManuel_(i)) === cle(joueur));
+    if (doublon) fail_(joueur.nom + ' est déjà ajouté à cet événement.');
+
+    let inscritLe = maintenant_();
+    if (existante && existante.statut !== 'absent' && lireManuel_(existante).faction === joueur.faction) inscritLe = existante.inscrit_le;
+    const ligne = {
+      id: existante ? existante.id : newId_('i_'),
+      evenement_id: ev.id,
+      compte_id: '',
+      perso_id: '',
+      spe: spe,
+      role: role,
+      statut: statut,
+      maj_le: maintenant_(),
+      inscrit_le: inscritLe,
+      commentaire: commentaire,
+      groupe: existante ? existante.groupe : '',
+      joueur_manuel: JSON.stringify(joueur),
+    };
+    if (existante) update_('Inscriptions', existante._row, ligne);
+    else insert_('Inscriptions', ligne);
+    return etat_(moi);
+  },
+
   desinscrire(req) {
     const moi = exigeCompte_(req);
     // inscriptionId : retire ce personnage seulement ; sinon tous les personnages du compte
@@ -593,12 +645,14 @@ function etat_(moi) {
     faction: e.faction || '',
     difficulty: e.difficulte || '',
     signups: marquerRemplacants_({ type: e.type, zone: e.zone, faction: e.faction, places: e.places, cap: Number(e.places) || 0 }, inscriptions
-      .filter((i) => i.evenement_id === e.id && persoParId[i.perso_id])
+      .filter((i) => i.evenement_id === e.id && (persoParId[i.perso_id] || i.joueur_manuel))
       .map((i) => {
-        const p = persoParId[i.perso_id];
+        const m = i.joueur_manuel ? lireManuel_(i) : null;
+        const p = m ? { id: 'm:' + (m.nom + '-' + m.royaume).toLowerCase(), nom: m.nom, classe: m.classe, race: '', faction: m.faction, royaume: m.royaume } : persoParId[i.perso_id];
         const s = {
           id: i.id,
-          mine: !!moi && i.compte_id === moi.id,
+          mine: !!moi && !m && i.compte_id === moi.id,
+          manual: !!m,
           charId: p.id,
           pseudo: p.nom,
           cls: p.classe,
@@ -614,7 +668,7 @@ function etat_(moi) {
           ordre: (i.inscrit_le || i.maj_le || '') + i.id,
         };
         if (gestion) {
-          s.compte = nomCompte[i.compte_id] || '?';
+          s.compte = m ? 'Ajouté par ' + (nomCompte[m.ajoute_par] || '?') : nomCompte[i.compte_id] || '?';
           s.compteId = i.compte_id;
           s.majLe = i.maj_le;
         }
@@ -712,6 +766,11 @@ function nouvelleSession_(compteId) {
   const jeton = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
   insert_('Sessions', { jeton: jeton, compte_id: compteId, cree_le: maintenant_() });
   return jeton;
+}
+
+function lireManuel_(i) {
+  try { return Object.assign({ nom: '?', royaume: '', faction: '', classe: '' }, JSON.parse(i.joueur_manuel)); }
+  catch (e) { return { nom: '?', royaume: '', faction: '', classe: '' }; }
 }
 
 function creerOuMajPerso_(moi, d) {

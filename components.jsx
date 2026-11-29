@@ -358,10 +358,11 @@ function RosterColumn({ role, signups }) {
 function RosterMember({ s, dim, rank }) {
   const c = window.CLASSES[s.cls];
   return (
-    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={s.race + " · " + s.cls + (s.realm ? " · " + s.realm : "") + (s.comment ? "\n« " + s.comment + " »" : "")}>
+    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={(s.race ? s.race + " · " : "") + s.cls + (s.realm ? " · " + s.realm : "") + (s.comment ? "\n« " + s.comment + " »" : "")}>
       {rank && <span className="rm-rank">{rank}</span>}
       <ClassDot cls={s.cls} />
       <span className="rm-name" style={{ color: c ? c.color : "#ccc" }}>{s.pseudo}</span>
+      {s.manual && <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>}
       {s.comment && <span className="rm-comment" title={s.comment}>💬</span>}
       <span className="rm-spec">{s.spec}</span>
     </div>);
@@ -639,7 +640,121 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
     </div>);
 }
 
+// ---- Joueurs sans compte, ajoutés à la main par l'organisateur ----
+function emptyManual(event) {
+  return { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "" };
+}
+
+function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
+  const [v, setV] = useState(initial);
+  const [err, setErr] = useState("");
+  const set = (patch) => setV((x) => ({ ...x, ...patch }));
+  const pvp = event.type === "pvp";
+  const lockedFaction = event.faction || "";
+  const specs = v.cls ? window.CLASSES[v.cls].specs.filter((sp) => !pvp || sp.role !== "tank") : [];
+  async function submit(e) {
+    e.preventDefault();
+    if (v.name.trim().length < 2) return setErr("Indique le nom du personnage.");
+    if (!v.cls) return setErr("Choisis une classe.");
+    const sp = specs.find((x) => x.name === v.spec);
+    if (!sp) return setErr("Choisis une spécialisation.");
+    setErr("");
+    try {
+      await onSave({ ...v, name: v.name.trim(), realm: (v.realm || "").trim(), role: sp.role });
+      onClose();
+    } catch (ex) {setErr(ex.message);}
+  }
+  return (
+    <window.Modal title={v.id ? "Modifier " + initial.name : "Ajouter un joueur manuellement"} onClose={onClose}>
+      <form onSubmit={submit} className="manual-form">
+        <p className="admin-help">Pour un joueur qui n'a pas de compte sur le site. Il apparaît dans le roster avec le signe ✎ ; toi seul (et les modérateurs) pouvez le modifier ou le retirer.</p>
+        <div className="field-row">
+          <label className="field">
+            <span className="field-label">Nom du personnage</span>
+            <input className="inp" value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nom en jeu" maxLength={24} autoFocus />
+          </label>
+          <window.RealmField value={v.realm || ""} onChange={(r) => set({ realm: r })} />
+        </div>
+        <div className="field">
+          <span className="field-label">Faction</span>
+          <div className="seg">
+            {["Alliance", "Horde"].map((f) =>
+            <button type="button" key={f} disabled={!!lockedFaction && f !== lockedFaction} className={"seg-btn" + (v.faction === f ? " on" : "")} onClick={() => set({ faction: f })}>{f}</button>
+            )}
+          </div>
+        </div>
+        <div className="field">
+          <span className="field-label">Classe</span>
+          <div className="class-grid">
+            {Object.keys(window.CLASSES).map((c) =>
+            <button type="button" key={c} className={"class-pill" + (v.cls === c ? " on" : "")}
+            style={v.cls === c ? { borderColor: window.CLASSES[c].color, background: window.CLASSES[c].color + "22" } : {}}
+            onClick={() => set({ cls: c, spec: "" })}>
+                <ClassDot cls={c} /><span>{c}</span>
+              </button>
+            )}
+          </div>
+        </div>
+        {v.cls &&
+        <div className="field">
+            <span className="field-label">Spécialisation{pvp ? " (pas de tank en JcJ)" : ""}</span>
+            <window.SpecPicker cls={v.cls} value={v.spec} noTank={pvp} onChange={(sp) => set({ spec: sp })} />
+          </div>
+        }
+        <div className="field">
+          <span className="field-label">Statut</span>
+          <div className="seg">
+            {Object.entries(window.STATUSES).map(([k, st]) =>
+            <button type="button" key={k} className={"seg-btn" + (v.status === k ? " on" : "")} onClick={() => set({ status: k })}>{st.label}</button>
+            )}
+          </div>
+        </div>
+        <label className="field">
+          <span className="field-label">Commentaire (facultatif)</span>
+          <input className="inp" value={v.comment} onChange={(e) => set({ comment: e.target.value })} maxLength={140} placeholder="Ex : vient via Discord, retard possible" />
+        </label>
+        {err && <div className="form-err">{err}</div>}
+        <div className="modal-actions">
+          <button type="button" className="oi-btn" onClick={onClose}>Annuler</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : v.id ? "Enregistrer" : "Ajouter au roster"}</button>
+        </div>
+      </form>
+    </window.Modal>);
+}
+
+function ManualPlayers({ event, actions }) {
+  const [form, setForm] = useState(null);
+  const [err, setErr] = useState("");
+  const list = event.signups.filter((s) => s.manual);
+  const edit = (s) => setForm({ id: s.id, name: s.pseudo, realm: s.realm, faction: s.faction, cls: s.cls, spec: s.spec, status: s.status, comment: s.comment || "" });
+  return (
+    <div className="manual-box">
+      <div className="manual-head">
+        <button type="button" className="oi-btn" onClick={() => {setErr("");setForm(emptyManual(event));}}>+ Ajouter un joueur manuellement</button>
+        {list.length > 0 && <span className="gt-hint">{list.length} joueur{list.length > 1 ? "s" : ""} sans compte</span>}
+      </div>
+      {list.length > 0 &&
+      <div className="manual-list">
+          {list.map((s) =>
+        <div key={s.id} className="manual-item">
+              <RosterMember s={s} dim={s.status !== "confirmed"} />
+              <span className="manual-status">{(window.STATUSES[s.status] || {}).label}{s.bench ? " · remplaçant" : ""}</span>
+              <button type="button" className="oi-btn" onClick={() => edit(s)}>Modifier</button>
+              <button type="button" className="oi-btn danger" disabled={actions.busy} onClick={() => {
+            if (confirm("Retirer " + s.pseudo + " de l'événement ?")) actions.removeManual(s.id).catch((ex) => setErr(ex.message));
+          }}>Retirer</button>
+            </div>
+        )}
+        </div>
+      }
+      {err && <div className="form-err">{err}</div>}
+      {form && <ManualPlayerModal event={event} initial={form} busy={actions.busy} onClose={() => setForm(null)}
+      onSave={(v) => actions.saveManual(event.id, v)} />}
+    </div>);
+}
+
 Object.assign(window, {
+  ManualPlayers,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });
