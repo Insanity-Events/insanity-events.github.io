@@ -431,6 +431,19 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 .gate-card{width:min(460px,100%);background:var(--surface);border:1px solid var(--border);border-radius:calc(var(--radius) + 6px);box-shadow:var(--shadow);padding:28px 28px 30px;}
 .gate-title{font-size:22px;font-weight:700;margin:0 0 8px;}
 .gate-text{color:var(--muted);font-size:14px;line-height:1.55;margin:0 0 20px;}
+
+/* ---------- groupes manuels, code d'invitation ---------- */
+.group-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 12px;}
+.group-toolbar .oi-btn.on{border-color:var(--gold);color:var(--gold);}
+.gt-hint{font-size:12px;color:var(--muted);}
+.gm-row{display:flex;align-items:center;gap:6px;min-width:0;}
+.gm-row .rmember{flex:1;min-width:0;}
+.gm-pin{font-size:11px;}
+.gm-row:has(.group-pick){flex-wrap:wrap;padding-bottom:4px;border-bottom:1px dashed var(--border);}
+.group-pick{background:var(--surface2);color:var(--text);border:1px solid var(--border2);border-radius:6px;font-size:11.5px;padding:2px 4px;flex-basis:100%;}
+.pvp-group.over{border-color:#E5484D88;}
+.invite-current{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px;padding:14px 16px;border:1px dashed var(--border2);border-radius:var(--radius);}
+.invite-current .reset-code{font-size:22px;}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -442,14 +455,14 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=10"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=10"></script>
-<script type="text/babel" src="data.jsx?v=10"></script>
-<script type="text/babel" src="components.jsx?v=10"></script>
-<script type="text/babel" src="accounts.jsx?v=10"></script>
-<script type="text/babel" src="admin.jsx?v=10"></script>
-<script type="text/babel" src="stats.jsx?v=10"></script>
-<script type="text/babel" src="organizer.jsx?v=10"></script>
-<script type="text/babel" src="app.jsx?v=10"></script>
+<script src="config.js?v=11"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=11"></script>
+<script type="text/babel" src="data.jsx?v=11"></script>
+<script type="text/babel" src="components.jsx?v=11"></script>
+<script type="text/babel" src="accounts.jsx?v=11"></script>
+<script type="text/babel" src="admin.jsx?v=11"></script>
+<script type="text/babel" src="stats.jsx?v=11"></script>
+<script type="text/babel" src="organizer.jsx?v=11"></script>
+<script type="text/babel" src="app.jsx?v=11"></script>
 </body>
 </html>

@@ -1,25 +1,30 @@
 // admin.jsx — onglet Administration : tableau de bord, comptes, inscriptions, paramètres
 
+// [clé, libellé, réservé à l'administrateur]
 const ADMIN_SECTIONS = [
-  ["dashboard", "Tableau de bord"],
-  ["comptes", "Comptes"],
-  ["inscriptions", "Inscriptions"],
-  ["parametres", "Paramètres"]];
+  ["dashboard", "Tableau de bord", false],
+  ["comptes", "Comptes", true],
+  ["inscriptions", "Inscriptions", false],
+  ["code", "Code d'invitation", false],
+  ["parametres", "Paramètres", true]];
 
 
 function AdminPanel(props) {
   const [section, setSection] = React.useState("dashboard");
+  const isAdmin = props.me.role === "admin";
+  const sections = ADMIN_SECTIONS.filter(([, , adminOnly]) => isAdmin || !adminOnly);
   return (
     <div className="admin">
       <div className="admin-tabs">
-        {ADMIN_SECTIONS.map(([k, l]) =>
+        {sections.map(([k, l]) =>
         <button key={k} className={"admin-tab" + (section === k ? " on" : "")} onClick={() => setSection(k)}>{l}</button>
         )}
       </div>
       {section === "dashboard" && <AdminDashboard {...props} goTo={setSection} />}
-      {section === "comptes" && <AdminComptes {...props} />}
+      {section === "comptes" && isAdmin && <AdminComptes {...props} />}
       {section === "inscriptions" && <AdminInscriptions {...props} />}
-      {section === "parametres" && <AdminParametres {...props} />}
+      {section === "code" && <AdminCode {...props} />}
+      {section === "parametres" && isAdmin && <AdminParametres {...props} />}
     </div>);
 
 }
@@ -142,7 +147,8 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
       <p className="admin-help">
         <strong>Organisateur</strong> (rôle par défaut) : s'inscrit et crée ses propres événements, qu'il est seul à pouvoir modifier.
         <strong> Membre</strong> : peut seulement s'inscrire (pour retirer à quelqu'un le droit d'organiser).
-        <strong> Administrateur</strong> : gère tous les événements, les comptes et cet onglet.
+        <strong> Modérateur</strong> : gère tous les événements et leurs inscriptions, et le code d'invitation.
+        <strong> Administrateur</strong> : tout, y compris les comptes, les rôles et les paramètres.
       </p>
       {reset &&
       <div className="reset-box">
@@ -266,6 +272,37 @@ function AdminInscriptions({ events, busy, onEditSignup }) {
       }
     </div>);
 
+}
+
+// ---------- Code d'invitation (administrateur et modérateurs) ----------
+function AdminCode({ codeInvitation, busy, onSaveInviteCode }) {
+  const [code, setCode] = React.useState("");
+  const [msg, setMsg] = React.useState("");
+  const [err, setErr] = React.useState("");
+  const [copied, setCopied] = React.useState(false);
+  async function run(c, generer) {
+    setErr("");setMsg("");
+    try {await onSaveInviteCode(c, generer);setCode("");setMsg("Nouveau code enregistré. Pense à le mettre à jour sur le Discord.");} catch (ex) {setErr(ex.message);}
+  }
+  return (
+    <div className="settings">
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Code d'invitation</h2>
+      <p className="admin-help">Ce code est demandé à la création d'un compte. Partage-le uniquement sur le Discord de la communauté (salon privé ou message épinglé). Le changer n'affecte pas les comptes déjà créés.</p>
+      <div className="invite-current">
+        <code className="reset-code">{codeInvitation || "—"}</code>
+        <button type="button" className="oi-btn" onClick={() => {try {navigator.clipboard.writeText(codeInvitation).then(() => {setCopied(true);setTimeout(() => setCopied(false), 1600);});} catch (e) {}}}>{copied ? "Copié ✓" : "Copier"}</button>
+        <button type="button" className="oi-btn" disabled={busy} onClick={() => run("", true)}>Générer un nouveau code</button>
+      </div>
+      <form onSubmit={(e) => {e.preventDefault();run(code.trim(), false);}}>
+        <label className="field">
+          <span className="field-label">Ou choisis ton propre code</span>
+          <input className="inp" value={code} onChange={(e) => setCode(e.target.value)} placeholder="4 à 32 caractères : lettres, chiffres, tirets" maxLength={32} />
+        </label>
+        {msg && <div className="form-ok">{msg}</div>}
+        {err && <div className="form-err">{err}</div>}
+        <button type="submit" className="btn-primary" disabled={busy || !code.trim()}>Enregistrer ce code</button>
+      </form>
+    </div>);
 }
 
 // ---------- Paramètres ----------

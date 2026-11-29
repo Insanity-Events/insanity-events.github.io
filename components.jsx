@@ -166,27 +166,85 @@ function FactionChips({ event }) {
     </>);
 }
 
+// Ordre d'affichage dans un groupe : tank, soigneur, DPS
+const ROLE_ORDER = { tank: 0, heal: 1, dps: 2 };
+const byStatus = (a, b) => (a.status === b.status ? 0 : a.status === "confirmed" ? -1 : 1);
+
+// Groupes JcJ : les placements manuels (s.group) d'abord, puis le placement automatique
+// (1 soigneur par groupe, les DPS remplissent les places restantes).
 function buildGroups(list, r) {
-  const order = (a, b) => (a.status === b.status ? 0 : a.status === "confirmed" ? -1 : 1);
-  const heals = list.filter((s) => s.role === "heal").sort(order);
-  const others = list.filter((s) => s.role !== "heal").sort(order);
-  const groups = Array.from({ length: Math.max(1, r.groups) }, () => ({ heal: null, members: [] }));
+  const maxManual = Math.max(0, ...list.map((s) => s.group || 0));
+  const n = Math.max(1, r.unlimited ? Math.max(r.groups, maxManual) : r.groups);
+  const groups = Array.from({ length: n }, () => ({ members: [] }));
   const reserve = [];
-  heals.forEach((h, i) => {if (i < groups.length) groups[i].heal = h;else reserve.push(h);});
-  // les DPS remplissent d'abord les places DPS, puis les places de soigneur restées libres
+  const inRange = (s) => s.group > 0 && s.group <= n;
+  list.filter(inRange).forEach((s) => groups[s.group - 1].members.push({ ...s, pinned: true }));
+  const auto = list.filter((s) => !inRange(s)).sort(byStatus);
+  const hasHeal = (g) => g.members.some((m) => m.role === "heal");
+  auto.filter((s) => s.role === "heal").forEach((h) => {
+    const g = groups.find((x) => !hasHeal(x) && x.members.length < r.groupSize);
+    if (g) g.members.push(h);else reserve.push(h);
+  });
   const overflow = [];
-  others.forEach((d) => {
-    const g = groups.find((x) => x.members.length < r.groupSize - 1);
+  auto.filter((s) => s.role !== "heal").forEach((d) => {
+    const g = groups.find((x) => x.members.length < r.groupSize - (hasHeal(x) ? 0 : 1));
     if (g) g.members.push(d);else overflow.push(d);
   });
   overflow.forEach((d) => {
-    const g = groups.find((x) => !x.heal && x.members.length < r.groupSize);
+    const g = groups.find((x) => x.members.length < r.groupSize);
     if (g) g.members.push(d);else reserve.push(d);
   });
+  groups.forEach((g) => g.members.sort((x, y) => ROLE_ORDER[x.role] - ROLE_ORDER[y.role]));
   return { groups, reserve };
 }
 
-function PvpSide({ event, faction }) {
+// Groupes de donjon : 1 tank, 1 soigneur, 3 DPS ; un groupe est ajouté quand il n'y a plus de place.
+function buildDungeonGroups(list) {
+  const maxManual = Math.max(0, ...list.map((s) => s.group || 0));
+  const groups = Array.from({ length: Math.max(1, maxManual) }, () => ({ members: [] }));
+  list.filter((s) => s.group > 0).forEach((s) => groups[s.group - 1].members.push({ ...s, pinned: true }));
+  const count = (g, role) => g.members.filter((m) => m.role === role).length;
+  const quota = { tank: 1, heal: 1, dps: 3 };
+  const auto = list.filter((s) => !(s.group > 0)).sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || byStatus(a, b));
+  auto.forEach((s) => {
+    let g = groups.find((x) => count(x, s.role) < quota[s.role] && x.members.length < 5);
+    if (!g) {g = { members: [] };groups.push(g);}
+    g.members.push(s);
+  });
+  groups.forEach((g) => g.members.sort((x, y) => ROLE_ORDER[x.role] - ROLE_ORDER[y.role]));
+  return groups;
+}
+
+// Sélecteur de groupe (mode « Modifier les groupes »)
+function GroupPicker({ s, max, allowNew, onMove }) {
+  const opts = Array.from({ length: max + (allowNew ? 1 : 0) }, (_, i) => i + 1);
+  return (
+    <select className="group-pick" value={s.group || 0} onChange={(e) => onMove(s.id, Number(e.target.value) || "")} title="Déplacer vers un autre groupe">
+      <option value={0}>Auto</option>
+      {opts.map((n) => <option key={n} value={n}>{n > max ? "Nouveau groupe" : "Groupe " + n}</option>)}
+    </select>);
+}
+
+function GroupMember({ s, edit, max, allowNew, onMove }) {
+  return (
+    <div className={"gm-row" + (s.pinned ? " pinned" : "")}>
+      <RosterMember s={s} dim={s.status === "tentative"} />
+      {s.pinned && <span className="gm-pin" title="Placé à la main par l'organisateur">📌</span>}
+      {edit && <GroupPicker s={s} max={max} allowNew={allowNew} onMove={onMove} />}
+    </div>);
+}
+
+// Barre d'outils de l'organisateur
+function GroupToolbar({ edit, setEdit, hasManual, onReset, busy }) {
+  return (
+    <div className="group-toolbar">
+      <button type="button" className={"oi-btn" + (edit ? " on" : "")} onClick={() => setEdit(!edit)}>{edit ? "Terminer" : "Modifier les groupes"}</button>
+      {edit && hasManual && <button type="button" className="oi-btn" disabled={busy} onClick={onReset}>Tout remettre en automatique</button>}
+      {edit && <span className="gt-hint">Choisis le groupe de chaque personnage. « Auto » le laisse placer automatiquement. 📌 = placé à la main.</span>}
+    </div>);
+}
+
+function PvpSide({ event, faction, edit, onMove }) {
   const list = sideCount(event, faction);
   const benchList = sideBench(event, faction);
   const r = window.pvpRule(event, list.length + benchList.length);
@@ -201,19 +259,22 @@ function PvpSide({ event, faction }) {
         <span className="pvp-side-count">{list.length}{r.unlimited ? "" : "/" + r.perSide}</span>
         <span className="pvp-side-heals" title="Soigneurs (1 par groupe)">✚ {healCount}/{r.heals}</span>
       </div>
-      <div className={"pvp-groups" + (r.groups > 4 ? " many" : "")}>
-        {groups.map((g, i) =>
-        <div key={i} className="pvp-group">
-            <div className="pvp-group-title">{groupWord} {i + 1}</div>
-            {g.heal ? <RosterMember s={g.heal} dim={g.heal.status === "tentative"} /> :
-          g.members.length < r.groupSize && <div className="pvp-slot heal">✚ soigneur</div>}
-            {g.members.map((m) => <RosterMember key={m.id} s={m} dim={m.status === "tentative"} />)}
-            {Array.from({ length: Math.max(0, r.groupSize - 1 - g.members.length) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
-          </div>
-        )}
+      <div className={"pvp-groups" + (groups.length > 4 ? " many" : "")}>
+        {groups.map((g, i) => {
+          const heal = g.members.some((m) => m.role === "heal");
+          const over = g.members.length > r.groupSize;
+          const free = Math.max(0, r.groupSize - g.members.length);
+          return (
+            <div key={i} className={"pvp-group" + (over ? " over" : "")}>
+              <div className="pvp-group-title">{groupWord} {i + 1}{over ? " · " + g.members.length + "/" + r.groupSize + " (trop de joueurs)" : ""}</div>
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} />)}
+              {!heal && free > 0 && <div className="pvp-slot heal">✚ soigneur</div>}
+              {Array.from({ length: Math.max(0, free - (heal ? 0 : 1)) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
+            </div>);
+        })}
       </div>
       {reserve.length > 0 &&
-      <div className="pvp-reserve"><span className="absent-label">Hors groupes</span>{reserve.map((s) => <RosterMember key={s.id} s={s} dim />)}</div>
+      <div className="pvp-reserve"><span className="absent-label">Hors groupes</span>{reserve.map((s) => <GroupMember key={s.id} s={s} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} />)}</div>
       }
       {benchList.length > 0 &&
       <div className="pvp-reserve bench"><span className="absent-label">Remplaçants</span>{benchList.map((s, i) => <RosterMember key={s.id} s={s} dim rank={i + 1} />)}</div>
@@ -221,7 +282,8 @@ function PvpSide({ event, faction }) {
     </div>);
 }
 
-function PvpRoster({ event, canManage }) {
+function PvpRoster({ event, canManage, groupActions }) {
+  const [edit, setEdit] = useState(false);
   const r = window.pvpRule(event);
   const sides = pvpSides(event);
   const absents = event.signups.filter((s) => s.status === "absent");
@@ -231,8 +293,10 @@ function PvpRoster({ event, canManage }) {
   return (
     <div className="roster">
       <div className="pvp-rule">{rule}</div>
+      {canManage && groupActions &&
+      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={event.signups.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)} />}
       <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
-        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} />)}
+        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} />)}
       </div>
       {absents.length > 0 &&
       <div className="absent-row">
@@ -305,29 +369,33 @@ function RosterMember({ s, dim, rank }) {
 }
 
 // ---- Donjon : groupes de 5 (1 tank, 1 soigneur, 3 DPS), ajoutés automatiquement ----
-function DungeonRoster({ event, canManage }) {
-  const order = (a, b) => (a.status === b.status ? 0 : a.status === "confirmed" ? -1 : 1);
+function DungeonRoster({ event, canManage, groupActions }) {
+  const [edit, setEdit] = useState(false);
   const list = event.signups.filter((s) => s.status !== "absent");
-  const tanks = list.filter((s) => s.role === "tank").sort(order);
-  const heals = list.filter((s) => s.role === "heal").sort(order);
-  const dps = list.filter((s) => s.role === "dps").sort(order);
-  const n = Math.max(1, tanks.length, heals.length, Math.ceil(dps.length / 3));
-  const groups = Array.from({ length: n }, (_, i) => ({ tank: tanks[i], heal: heals[i], dps: dps.slice(i * 3, i * 3 + 3) }));
+  const groups = buildDungeonGroups(list);
   const absents = event.signups.filter((s) => s.status === "absent");
   const slot = (role, k) => <div key={k} className="pvp-slot" style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</div>;
+  const onMove = groupActions ? groupActions.move : null;
   return (
     <div className="roster">
       <div className="pvp-rule">Groupes de 5 : 1 tank, 1 soigneur, 3 DPS · factions mélangées · un groupe est ajouté automatiquement quand le précédent est plein</div>
+      {canManage && groupActions &&
+      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={list.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)} />}
       <div className="dungeon-groups">
         {groups.map((g, i) => {
-          const complete = g.tank && g.heal && g.dps.length === 3;
+          const c = (role) => g.members.filter((m) => m.role === role).length;
+          let free = Math.max(0, 5 - g.members.length);
+          const needTank = c("tank") === 0 && free > 0;if (needTank) free--;
+          const needHeal = c("heal") === 0 && free > 0;if (needHeal) free--;
+          const complete = c("tank") >= 1 && c("heal") >= 1 && g.members.length === 5;
+          const over = g.members.length > 5;
           return (
-            <div key={i} className={"pvp-group" + (complete ? " complete" : "")}>
-              <div className="pvp-group-title">Groupe {i + 1}{complete ? " · complet" : ""}</div>
-              {g.tank ? <RosterMember s={g.tank} dim={g.tank.status === "tentative"} /> : slot("tank", "t")}
-              {g.heal ? <RosterMember s={g.heal} dim={g.heal.status === "tentative"} /> : slot("heal", "h")}
-              {g.dps.map((m) => <RosterMember key={m.id} s={m} dim={m.status === "tentative"} />)}
-              {Array.from({ length: 3 - g.dps.length }, (_, k) => slot("dps", "d" + k))}
+            <div key={i} className={"pvp-group" + (complete ? " complete" : "") + (over ? " over" : "")}>
+              <div className="pvp-group-title">Groupe {i + 1}{complete ? " · complet" : ""}{over ? " · " + g.members.length + "/5 (trop de joueurs)" : ""}</div>
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} />)}
+              {needTank && slot("tank", "t")}
+              {needHeal && slot("heal", "h")}
+              {Array.from({ length: free }, (_, k) => slot("dps", "d" + k))}
             </div>);
         })}
       </div>
@@ -341,9 +409,9 @@ function DungeonRoster({ event, canManage }) {
     </div>);
 }
 
-function RosterView({ event, canManage }) {
-  if (event.type === "pvp") return <PvpRoster event={event} canManage={canManage} />;
-  if (event.type === "mythic") return <DungeonRoster event={event} canManage={canManage} />;
+function RosterView({ event, canManage, groupActions }) {
+  if (event.type === "pvp") return <PvpRoster key={event.id} event={event} canManage={canManage} groupActions={groupActions} />;
+  if (event.type === "mythic") return <DungeonRoster key={event.id} event={event} canManage={canManage} groupActions={groupActions} />;
   const roles = ["tank", "heal", "dps"];
   const byRole = { tank: [], heal: [], dps: [] };
   const titulaires = event.signups.filter((s) => s.status !== "absent" && !s.bench);

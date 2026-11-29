@@ -1,6 +1,6 @@
 // accounts.jsx — compte joueur, personnages, administration des rôles
 
-const ROLE_LABELS = { membre: "Membre", organisateur: "Organisateur", admin: "Administrateur" };
+const ROLE_LABELS = { membre: "Membre", organisateur: "Organisateur", moderateur: "Modérateur", admin: "Administrateur" };
 
 function Modal({ title, onClose, children }) {
   React.useEffect(() => {
@@ -59,6 +59,7 @@ function AuthBox({ onAuth, busy, intro }) {
   const [nom, setNom] = React.useState("");
   const [mdp, setMdp] = React.useState("");
   const [mdp2, setMdp2] = React.useState("");
+  const [invite, setInvite] = React.useState("");
   const [err, setErr] = React.useState("");
   const creer = mode === "creer";
 
@@ -71,7 +72,7 @@ function AuthBox({ onAuth, busy, intro }) {
       if (mdp !== mdp2) return setErr("Les deux mots de passe ne correspondent pas.");
     } else if (!mdp) return setErr("Indique ton mot de passe.");
     setErr("");
-    try {await onAuth(mode, nom.trim(), mdp);} catch (ex) {setErr(ex.message);}
+    try {await onAuth(mode, nom.trim(), mdp, invite.trim());} catch (ex) {setErr(ex.message);}
   }
 
   return (
@@ -95,6 +96,10 @@ function AuthBox({ onAuth, busy, intro }) {
           <label className="field">
             <span className="field-label">Confirme le mot de passe</span>
             <PasswordInput value={mdp2} onChange={setMdp2} autoComplete="new-password" />
+          </label>
+          <label className="field">
+            <span className="field-label">Code d'invitation</span>
+            <input className="inp" value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="Disponible sur le Discord de la communauté" maxLength={32} autoComplete="off" />
           </label>
         </>
       }

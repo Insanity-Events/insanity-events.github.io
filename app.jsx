@@ -18,7 +18,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 } /*EDITMODE-END*/;
 
 const LS_TOKEN = "wow_session_v1";
-const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer", "stats"], admin: ["member", "organizer", "stats", "admin"] };
+const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer", "stats"], moderateur: ["member", "organizer", "stats", "admin"], admin: ["member", "organizer", "stats", "admin"] };
 
 function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
 function setToken(t) {try {t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN);} catch (e) {}}
@@ -42,6 +42,7 @@ function App() {
   const [events, setEvents] = uS([]);
   const [me, setMe] = uS(null);
   const [comptes, setComptes] = uS([]);
+  const [codeInvitation, setCodeInvitation] = uS("");
   const [site, setSite] = uS({ nom: "Communauté Insanity", sousTitre: "Planning des événements de la communauté" });
   const [loaded, setLoaded] = uS(false);
   const [loadErr, setLoadErr] = uS("");
@@ -61,6 +62,7 @@ function App() {
     setEvents(data.events || []);
     setMe(data.me || null);
     setComptes(data.comptes || []);
+    setCodeInvitation(data.codeInvitation || "");
     if (data.site) {setSite(data.site);document.title = data.site.nom + " — Événements WoW";}
     if (data.me) window.markHasAccount();
     setLoaded(true);
@@ -115,8 +117,8 @@ function App() {
   function pickEvent(ev) {setSelId(ev.id);setSelDate(ev.date);}
 
   // ---- actions ----
-  async function auth(mode, nom, code) {
-    const data = await act(mode === "creer" ? "creerCompte" : "connexion", { nom, motDePasse: code });
+  async function auth(mode, nom, code, invite) {
+    const data = await act(mode === "creer" ? "creerCompte" : "connexion", { nom, motDePasse: code, codeInvitation: invite });
     setShowLogin(false);
     setWeakPwd(!!data.motDePasseFaible);
   }
@@ -136,6 +138,12 @@ function App() {
   const updateEvent = (id, payload) => act("modifierEvenement", { id, evenement: payload });
   const deleteEvent = (id) => act("supprimerEvenement", { id });
   const setRole = (compteId, role) => act("changerRole", { compteId, role });
+  const saveInviteCode = (code, generer) => act("changerCodeInvitation", { code, generer });
+  const groupActions = {
+    busy,
+    move: (inscriptionId, groupe) => act("placerGroupe", { inscriptionId, groupe }).catch((e) => setLoadErr(e.message)),
+    reset: (evenementId) => act("reinitialiserGroupes", { evenementId }).catch((e) => setLoadErr(e.message)),
+  };
   const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
   const deleteAccount = (compteId) => act("supprimerCompte", { compteId });
   const editSignup = (inscriptionId, payload) => act("modifierInscription", { inscriptionId, ...payload });
@@ -203,7 +211,8 @@ function App() {
       view === "admin" && allowed.includes("admin") ?
       <main className="organizer-main">
           <window.AdminPanel me={me} events={events} comptes={comptes} site={site} busy={busy} onSetRole={setRole}
-          onResetCode={resetCode} onDeleteAccount={deleteAccount} onEditSignup={editSignup} onSaveSettings={saveSettings} />
+          onResetCode={resetCode} onDeleteAccount={deleteAccount} onEditSignup={editSignup} onSaveSettings={saveSettings}
+          codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} />
         </main> :
 
       <main className="member">
@@ -224,7 +233,7 @@ function App() {
           </section>
 
           <section className="col-right">
-            {selected ? <EventDetail event={selected} me={me} mySignup={mySignup} busy={busy} onAuth={auth}
+            {selected ? <EventDetail event={selected} me={me} busy={busy} onAuth={auth} groupActions={groupActions}
           onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)} /> :
           <div className="empty-detail">Aucun événement programmé pour le moment.</div>}
           </section>
@@ -254,7 +263,7 @@ function App() {
 
 }
 
-function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }) {
+function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActions }) {
   const t = window.EVENT_TYPES[event.type] || window.EVENT_TYPES.social;
   const { total, bench } = window.rosterCounts(event);
   return (
@@ -280,7 +289,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
       <div className="detail-body">
         <div className="detail-roster">
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Roster</h2>
-          <window.RosterView event={event} canManage={!!event.canEdit} />
+          <window.RosterView event={event} canManage={!!event.canEdit} groupActions={groupActions} />
         </div>
         <div className="detail-signup">
           <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />

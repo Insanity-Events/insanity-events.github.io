@@ -22,7 +22,7 @@ const TABLES = {
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
   Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte'],
-  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire'],
+  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe'],
   Parametres: ['cle', 'valeur'],
 };
 
@@ -31,7 +31,9 @@ const PARAMETRES_DEFAUT = {
   sous_titre: 'Planning des événements de la communauté',
 };
 
-const ROLES_COMPTE = ['membre', 'organisateur', 'admin'];
+const ROLES_COMPTE = ['membre', 'organisateur', 'moderateur', 'admin'];
+const ROLES_ORGA = ['organisateur', 'moderateur', 'admin'];   // peuvent créer des événements
+const ROLES_STAFF = ['moderateur', 'admin'];                  // gèrent tous les événements et le code d'invitation
 const TYPES_EVENEMENT = ['raid', 'mythic', 'pvp', 'social'];
 const ROLES_JEU = ['tank', 'heal', 'dps'];
 const STATUTS = ['confirmed', 'tentative', 'absent'];
@@ -177,6 +179,14 @@ const ACTIONS = {
     const mdp = String(req.motDePasse || req.code || '');
     validerMdp_(mdp, nom);
     const comptes = rows_('Comptes');
+    // Code d'invitation (communiqué sur le Discord), exigé sauf pour le tout premier compte
+    if (comptes.length > 0) {
+      const attendu = codeInvitation_();
+      if (String(req.codeInvitation || '').trim().toLowerCase() !== attendu.toLowerCase()) {
+        Utilities.sleep(800);
+        fail_('Code d\'invitation incorrect. Tu le trouveras sur le Discord de la communauté.');
+      }
+    }
     const cle = nom.toLowerCase();
     if (comptes.some((c) => c.nom_cle === cle)) fail_('Ce nom de compte est déjà pris. Si c\'est le tien, utilise « J\'ai déjà un compte ».');
     const compte = {
@@ -304,7 +314,7 @@ const ACTIONS = {
   },
 
   creerEvenement(req) {
-    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const moi = exigeRole_(req, ROLES_ORGA);
     const ev = lireEvenement_(req.evenement || {});
     ev.id = newId_('e_');
     ev.cree_par = moi.id;
@@ -314,7 +324,7 @@ const ACTIONS = {
   },
 
   modifierEvenement(req) {
-    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const moi = exigeRole_(req, ROLES_ORGA);
     const ancien = rows_('Evenements').find((e) => e.id === req.id);
     if (!ancien) fail_('Événement introuvable.');
     exigeGestion_(moi, ancien);
@@ -324,7 +334,7 @@ const ACTIONS = {
   },
 
   supprimerEvenement(req) {
-    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const moi = exigeRole_(req, ROLES_ORGA);
     const ev = rows_('Evenements').find((e) => e.id === req.id);
     if (!ev) fail_('Événement introuvable.');
     exigeGestion_(moi, ev);
@@ -371,7 +381,7 @@ const ACTIONS = {
   },
 
   modifierInscription(req) {
-    const moi = exigeRole_(req, ['organisateur', 'admin']);
+    const moi = exigeRole_(req, ROLES_ORGA);
     const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId);
     if (!ins) fail_('Inscription introuvable.');
     exigeGestion_(moi, rows_('Evenements').find((e) => e.id === ins.evenement_id) || {});
@@ -383,6 +393,39 @@ const ACTIONS = {
       ins.maj_le = maintenant_();
       update_('Inscriptions', ins._row, ins);
     }
+    return etat_(moi);
+  },
+
+  changerCodeInvitation(req) {
+    const moi = exigeRole_(req, ROLES_STAFF);
+    let code = String(req.code || '').trim();
+    if (req.generer) code = genererCode_();
+    if (!/^[A-Za-z0-9-]{4,32}$/.test(code)) fail_('Le code doit faire 4 à 32 caractères (lettres, chiffres et tirets).');
+    ecrireParametre_('code_invitation', code);
+    return etat_(moi);
+  },
+
+  placerGroupe(req) {
+    const moi = exigeRole_(req, ROLES_ORGA);
+    const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId);
+    if (!ins) fail_('Inscription introuvable.');
+    exigeGestion_(moi, rows_('Evenements').find((e) => e.id === ins.evenement_id) || {});
+    const g = req.groupe === '' || req.groupe == null ? '' : Number(req.groupe);
+    if (g !== '' && !(Number.isInteger(g) && g >= 1 && g <= 60)) fail_('Groupe invalide.');
+    ins.groupe = String(g);
+    update_('Inscriptions', ins._row, ins);
+    return etat_(moi);
+  },
+
+  reinitialiserGroupes(req) {
+    const moi = exigeRole_(req, ROLES_ORGA);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
+    rows_('Inscriptions').filter((i) => i.evenement_id === ev.id && i.groupe).forEach((i) => {
+      i.groupe = '';
+      update_('Inscriptions', i._row, i);
+    });
     return etat_(moi);
   },
 
@@ -422,7 +465,7 @@ function etat_(moi) {
   const persoParId = {};
   persos.forEach((p) => { persoParId[p.id] = p; });
   const inscriptions = rows_('Inscriptions');
-  const gestion = !!moi && (moi.role === 'organisateur' || moi.role === 'admin');
+  const gestion = !!moi && ROLES_ORGA.includes(moi.role);
   const tousComptes = rows_('Comptes');
   const nomCompte = {};
   tousComptes.forEach((c) => { nomCompte[c.id] = c.nom; });
@@ -458,6 +501,7 @@ function etat_(moi) {
           role: i.role,
           status: i.statut,
           comment: i.commentaire || '',
+          group: Number(i.groupe) || 0,
           bench: false,
           ordre: (i.inscrit_le || i.maj_le || '') + i.id,
         };
@@ -479,7 +523,7 @@ function etat_(moi) {
       role: moi.role,
       characters: persos.filter((p) => p.compte_id === moi.id).map(persoPublic_),
     };
-    if (moi.role === 'admin') {
+    if (ROLES_STAFF.includes(moi.role)) {
       comptes = tousComptes.map((c) => ({
         id: c.id,
         nom: c.nom,
@@ -492,7 +536,29 @@ function etat_(moi) {
   }
   const res = { events: evenements, me: me, site: parametresSite_() };
   if (comptes) res.comptes = comptes;
+  if (ROLES_STAFF.includes(moi.role)) res.codeInvitation = codeInvitation_();
   return res;
+}
+
+function codeInvitation_() {
+  const p = rows_('Parametres').find((x) => x.cle === 'code_invitation');
+  if (p && p.valeur) return p.valeur;
+  const code = genererCode_();
+  ecrireParametre_('code_invitation', code);
+  return code;
+}
+
+function genererCode_() {
+  const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c = '';
+  for (let i = 0; i < 8; i++) c += a.charAt(Math.floor(Math.random() * a.length));
+  return c.slice(0, 4) + '-' + c.slice(4);
+}
+
+function ecrireParametre_(cle, valeur) {
+  const l = rows_('Parametres').find((x) => x.cle === cle);
+  if (l) update_('Parametres', l._row, { cle: cle, valeur: valeur });
+  else insert_('Parametres', { cle: cle, valeur: valeur });
 }
 
 function parametresSite_() {
@@ -522,7 +588,7 @@ function exigeCompte_(req) {
 
 // Un organisateur gère ses propres événements ; un administrateur les gère tous.
 function peutGerer_(moi, ev) {
-  return !!moi && (moi.role === 'admin' || (moi.role === 'organisateur' && ev.cree_par === moi.id));
+  return !!moi && (ROLES_STAFF.includes(moi.role) || (moi.role === 'organisateur' && ev.cree_par === moi.id));
 }
 function exigeGestion_(moi, ev) {
   if (!peutGerer_(moi, ev)) fail_('Seuls l\'organisateur de cet événement et les administrateurs peuvent le modifier.');
