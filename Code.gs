@@ -65,6 +65,8 @@ function initialiser() {
 }
 
 function handle_(req) {
+  MEMO = {};
+  SS = null;
   const action = ACTIONS[req && req.action];
   if (!action) return json_({ ok: false, erreur: 'Action inconnue.' });
   const lock = LockService.getScriptLock();
@@ -516,8 +518,13 @@ function maintenant_() {
 // Toutes les cellules sont stockées en texte brut, pour que Sheets ne
 // transforme pas les dates ("2026-12-01") ou heures ("21:00") en nombres.
 
+// Cache par requête : chaque onglet n'est lu qu'une fois par appel.
+let MEMO = {};
+let SS = null;
+
 function table_(nom) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!SS) SS = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SS;
   let sh = ss.getSheetByName(nom);
   if (!sh) {
     const cols = TABLES[nom];
@@ -529,6 +536,12 @@ function table_(nom) {
 }
 
 function rows_(nom) {
+  if (!MEMO[nom]) MEMO[nom] = lireTable_(nom);
+  // copies, pour que les modifications locales n'altèrent pas le cache
+  return MEMO[nom].map((o) => Object.assign({}, o));
+}
+
+function lireTable_(nom) {
   const cols = TABLES[nom];
   const sh = table_(nom);
   const n = sh.getLastRow();
@@ -554,16 +567,19 @@ function insert_(nom, obj) {
   const row = sh.getLastRow() + 1;
   if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
   sh.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues([ligne_(nom, obj)]);
+  delete MEMO[nom];
 }
 
 function update_(nom, row, obj) {
   const sh = table_(nom);
   const cols = TABLES[nom];
   sh.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues([ligne_(nom, obj)]);
+  delete MEMO[nom];
 }
 
 function remove_(nom, lignes) {
   if (!lignes.length) return;
   const sh = table_(nom);
   lignes.map((l) => l._row).sort((a, b) => b - a).forEach((r) => sh.deleteRow(r));
+  delete MEMO[nom];
 }
