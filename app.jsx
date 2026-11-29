@@ -254,6 +254,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
         <div className="dh-top">
           <window.TypeTag type={event.type} />
           <span className="dh-date">{window.fmtLong(event.date)} · {event.time}</span>
+          {event.organizer && <span className="dh-org">organisé par <strong>{event.organizer}</strong></span>}
         </div>
         <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}</h1>
         <div className="dh-meta">
@@ -270,7 +271,7 @@ function EventDetail({ event, me, mySignup, busy, onAuth, onSubmit, onWithdraw }
       <div className="detail-body">
         <div className="detail-roster">
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Roster</h2>
-          <window.RosterView event={event} canManage={!!me && (me.role === "organisateur" || me.role === "admin")} />
+          <window.RosterView event={event} canManage={!!event.canEdit} />
         </div>
         <div className="detail-signup">
           <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />

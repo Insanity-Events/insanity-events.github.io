@@ -6,7 +6,7 @@
  * Il crée lui-même les onglets nécessaires au premier appel :
  *   Comptes, Sessions, Personnages, Evenements, Inscriptions, Parametres
  *
- * Rôles possibles (colonne "role" de l'onglet Comptes) :
+ * Rôles possibles (colonne "role" de l'onglet Comptes) — rôle par défaut : organisateur
  *   membre       → Espace membre uniquement
  *   organisateur → Espace membre + Organisateur
  *   admin        → tout, + onglet Administration
@@ -183,7 +183,7 @@ const ACTIONS = {
       id: newId_('c_'),
       nom: nom,
       nom_cle: cle,
-      role: comptes.length === 0 ? 'admin' : 'membre',
+      role: comptes.length === 0 ? 'admin' : 'organisateur', // chaque membre peut organiser par défaut
       cree_le: maintenant_(),
     };
     definirMdp_(compte, mdp);
@@ -317,6 +317,7 @@ const ACTIONS = {
     const moi = exigeRole_(req, ['organisateur', 'admin']);
     const ancien = rows_('Evenements').find((e) => e.id === req.id);
     if (!ancien) fail_('Événement introuvable.');
+    exigeGestion_(moi, ancien);
     const ev = Object.assign({}, ancien, lireEvenement_(req.evenement || {}));
     update_('Evenements', ancien._row, ev);
     return etat_(moi);
@@ -326,6 +327,7 @@ const ACTIONS = {
     const moi = exigeRole_(req, ['organisateur', 'admin']);
     const ev = rows_('Evenements').find((e) => e.id === req.id);
     if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
     remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === ev.id));
     remove_('Evenements', [ev]);
     return etat_(moi);
@@ -372,6 +374,7 @@ const ACTIONS = {
     const moi = exigeRole_(req, ['organisateur', 'admin']);
     const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId);
     if (!ins) fail_('Inscription introuvable.');
+    exigeGestion_(moi, rows_('Evenements').find((e) => e.id === ins.evenement_id) || {});
     if (req.retirer) {
       remove_('Inscriptions', [ins]);
     } else {
@@ -418,13 +421,15 @@ function etat_(moi) {
   persos.forEach((p) => { persoParId[p.id] = p; });
   const inscriptions = rows_('Inscriptions');
   const gestion = !!moi && (moi.role === 'organisateur' || moi.role === 'admin');
-  const tousComptes = gestion ? rows_('Comptes') : [];
+  const tousComptes = rows_('Comptes');
   const nomCompte = {};
   tousComptes.forEach((c) => { nomCompte[c.id] = c.nom; });
 
   const evenements = rows_('Evenements').map((e) => ({
     id: e.id,
     title: e.titre,
+    organizer: nomCompte[e.cree_par] || '',
+    canEdit: peutGerer_(moi, e),
     type: e.type,
     date: e.date,
     time: e.heure,
@@ -507,6 +512,14 @@ function exigeCompte_(req) {
   const moi = auth_(req.jeton);
   if (!moi) fail_('Ta session a expiré, reconnecte-toi.');
   return moi;
+}
+
+// Un organisateur gère ses propres événements ; un administrateur les gère tous.
+function peutGerer_(moi, ev) {
+  return !!moi && (moi.role === 'admin' || (moi.role === 'organisateur' && ev.cree_par === moi.id));
+}
+function exigeGestion_(moi, ev) {
+  if (!peutGerer_(moi, ev)) fail_('Seuls l\'organisateur de cet événement et les administrateurs peuvent le modifier.');
 }
 
 function exigeRole_(req, roles) {

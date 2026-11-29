@@ -140,8 +140,9 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
         <input className="inp admin-filter" value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Rechercher un compte ou un personnage" />
       </div>
       <p className="admin-help">
-        <strong>Membre</strong> : Espace membre uniquement. <strong>Organisateur</strong> : Espace membre + Organisateur.
-        <strong> Administrateur</strong> : tout, y compris cet onglet.
+        <strong>Organisateur</strong> (rôle par défaut) : s'inscrit et crée ses propres événements, qu'il est seul à pouvoir modifier.
+        <strong> Membre</strong> : peut seulement s'inscrire (pour retirer à quelqu'un le droit d'organiser).
+        <strong> Administrateur</strong> : gère tous les événements, les comptes et cet onglet.
       </p>
       {reset &&
       <div className="reset-box">

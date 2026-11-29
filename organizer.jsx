@@ -85,7 +85,10 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
     } catch (ex) {setErr(ex.message);}
   }
 
-  const sorted = useMemoOrg(() => [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events]);
+  const [filtre, setFiltre] = useStateOrg("miens");
+  const sorted = useMemoOrg(() => [...events].
+  filter((e) => filtre === "tous" || e.canEdit).
+  sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events, filtre]);
 
   return (
     <div className="org">
@@ -244,9 +247,13 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
       <div className="org-list">
         <div className="org-list-head">
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Événements programmés</h2>
-          <span className="org-count">{events.length}</span>
+          <span className="org-count">{sorted.length}</span>
+          <div className="seg org-filter">
+            <button type="button" className={"seg-btn" + (filtre === "miens" ? " on" : "")} onClick={() => setFiltre("miens")}>Gérés par moi</button>
+            <button type="button" className={"seg-btn" + (filtre === "tous" ? " on" : "")} onClick={() => setFiltre("tous")}>Tous</button>
+          </div>
         </div>
-        {sorted.length === 0 && <div className="org-empty">Aucun événement. Créez-en un avec le formulaire.</div>}
+        {sorted.length === 0 && <div className="org-empty">{filtre === "miens" ? "Tu n'organises encore aucun événement. Crée-en un avec le formulaire." : "Aucun événement."}</div>}
         <div className="org-items">
           {sorted.map((ev) => {
             const { total } = window.rosterCounts(ev);
@@ -266,14 +273,16 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete }) {
                     ev.zone && ev.zone !== ev.title ? ev.zone : null,
                     ev.difficulty && !ev.title.includes(ev.difficulty) ? ev.difficulty : null,
                     ev.faction ? ev.faction + " uniquement" : null,
+                    ev.organizer ? "par " + ev.organizer : null,
                     ev.ilvl > 0 ? "iLvl " + ev.ilvl : null].
                     filter(Boolean).join(" · ")}
                   </div>
                 </div>
+                {ev.canEdit &&
                 <div className="oi-actions">
                   <button className="oi-btn" onClick={() => startEdit(ev)}>Modifier</button>
                   <button className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer « " + ev.title + " » et toutes ses inscriptions ?")) onDelete(ev.id).catch((ex) => setErr(ex.message));}}>Suppr.</button>
-                </div>
+                </div>}
               </div>);
 
           })}
