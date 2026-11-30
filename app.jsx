@@ -280,7 +280,7 @@ function App() {
 
 }
 
-function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActions }) {
+function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActions, signupPanel }) {
   const t = window.EVENT_TYPES[event.type] || window.EVENT_TYPES.social;
   const { total, bench } = window.rosterCounts(event);
   return (
@@ -310,16 +310,21 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
           {event.canEdit && groupActions && <window.ManualPlayers event={event} actions={groupActions} />}
         </div>
         <div className="detail-signup">
-          <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />
+          {signupPanel || <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />}
         </div>
       </div>
     </div>);
 
 }
 
+window.EventDetail = EventDetail;
+
 // Un lien « ?inscription=… » ouvre la page d'inscription sans compte à la place du site.
 function Root() {
   const lien = new URLSearchParams(location.search).get("inscription");
-  return lien ? <window.PublicSignup token={lien} api={api} /> : <App />;
+  if (!lien) return <App />;
+  const d = TWEAK_DEFAULTS;
+  const style = { ...(THEMES[d.theme] || THEMES.Nocturne), "--gold": d.accent, "--radius": d.radius + "px", "--font-display": d.displayFont };
+  return <window.PublicSignup token={lien} api={api} style={style} className={d.decor ? "decor" : ""} />;
 }
 ReactDOM.createRoot(document.getElementById("root")).render(<Root />);

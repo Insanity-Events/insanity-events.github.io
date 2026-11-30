@@ -1,123 +1,154 @@
-// Page d'inscription sans compte, ouverte par un lien unique « ?inscription=… ».
-// La personne ne voit que l'événement du lien et le nombre d'inscrits.
+// Page ouverte par le lien unique d'un événement (« ?inscription=… »).
+// Même vue que l'Espace membre pour CET événement (roster, inscrits, remplaçants…),
+// sans navigation vers les autres événements ni organisation. Pas de compte : on s'inscrit
+// avec un personnage saisi à la main ; les inscriptions faites depuis ce navigateur sont
+// mémorisées ({id, cle}) pour pouvoir les modifier ou les retirer.
 
-function PublicSignup({ token, api }) {
-  const LS_KEY = "wow_inscriptions_lien"; // [{id, cle}] : indépendant du lien, qui peut être renouvelé
+const LS_LIEN = "wow_inscriptions_lien";
+function lienAll() {try {const a = JSON.parse(localStorage.getItem(LS_LIEN) || "[]");return Array.isArray(a) ? a : [];} catch (e) {return [];}}
+function lienStore(a) {try {localStorage.setItem(LS_LIEN, JSON.stringify(a.slice(-50)));} catch (e) {}}
+function lienCle(id) {const x = lienAll().find((e) => e.id === id);return x ? x.cle : undefined;}
+
+function PublicSignup({ token, api, style, className }) {
   const [site, setSite] = React.useState(null);
   const [event, setEvent] = React.useState(null);
-  const [mine, setMine] = React.useState(null); // inscription faite depuis ce navigateur
   const [err, setErr] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const [editing, setEditing] = React.useState(false);
-  const [done, setDone] = React.useState("");
 
-  function all() {try {const a = JSON.parse(localStorage.getItem(LS_KEY) || "[]");return Array.isArray(a) ? a : [];} catch (e) {return [];}}
-  function store(a) {try {localStorage.setItem(LS_KEY, JSON.stringify(a.slice(-30)));} catch (e) {}}
-  function cleOf(id) {const x = all().find((e) => e.id === id);return x ? x.cle : undefined;}
-  function remember(id, cle) {store([...all().filter((e) => e.id !== id), { id, cle }]);}
-  function forget(id) {store(all().filter((e) => e.id !== id));}
-
-  async function load() {
-    try {
-      const d = await api("evenementParLien", { lien: token, mes: all() });
-      setSite(d.site);setEvent(d.event);setMine(d.inscription || null);
-    } catch (ex) {setErr(ex.message);}
+  function apply(d) {
+    if (d.site) setSite(d.site);
+    if (d.catalogue) window.applyCatalogue(d.catalogue);
+    if (d.event) setEvent(d.event);
   }
-  React.useEffect(() => {load();}, []);
-  React.useEffect(() => {if (site && site.nom) document.title = site.nom + " — Inscription";}, [site]);
+  async function load() {
+    try {apply(await api("evenementParLien", { lien: token, mes: lienAll() }));setErr("");} catch (ex) {setErr(ex.message);}
+  }
+  React.useEffect(() => {
+    load();
+    const id = setInterval(() => {if (!document.hidden) load();}, 60000);
+    return () => clearInterval(id);
+  }, []);
+  React.useEffect(() => {if (site && site.nom && event) document.title = event.title + " — " + site.nom;}, [site, event]);
 
-  async function submit(v) {
+  async function call(action, payload) {
     setBusy(true);
     try {
-      const d = await api("inscrireParLien", {
-        lien: token, inscriptionId: mine ? mine.id : undefined, cle: mine ? cleOf(mine.id) : undefined,
-        statut: v.status, commentaire: v.comment,
-        joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role }
-      });
-      remember(d.inscription.id, d.inscription.cle);
-      setEvent(d.event);setMine(d.inscription);setEditing(false);
-      setDone(mine ? "Ton inscription est modifiée." : "Tu es inscrit ! L'organisateur te verra dans le roster.");
+      const d = await api(action, { lien: token, mes: lienAll(), ...payload });
+      if (d.inscription) lienStore([...lienAll().filter((e) => e.id !== d.inscription.id), d.inscription]);
+      apply(d);
+      return d;
     } finally {setBusy(false);}
   }
-
-  async function withdraw() {
-    if (!confirm("Retirer ton inscription ?")) return;
-    setBusy(true);
-    try {
-      const d = await api("desinscrireParLien", { lien: token, inscriptionId: mine.id, cle: cleOf(mine.id) });
-      forget(mine.id);setMine(null);setEvent(d.event);setDone("Ton inscription est retirée.");
-    } catch (ex) {setErr(ex.message);} finally
-    {setBusy(false);}
-  }
-
-  const type = event ? window.EVENT_TYPES[event.type] : null;
-  const st = mine ? window.STATUSES[mine.status] : null;
-  const blank = { name: "", realm: "", faction: event && event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "" };
+  const actions = {
+    save: (v, id) => call("inscrireParLien", {
+      inscriptionId: id, cle: id ? lienCle(id) : undefined, statut: v.status, commentaire: v.comment,
+      joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role }
+    }),
+    remove: async (id) => {
+      await call("desinscrireParLien", { inscriptionId: id, cle: lienCle(id) });
+      lienStore(lienAll().filter((e) => e.id !== id));
+    }
+  };
 
   return (
-    <div className="app public-page">
+    <div className={"app public-page " + (className || "")} style={style}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-sigil">⚔</span>
           <div className="brand-text">
             <div className="brand-name" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{site ? site.nom : "…"}</div>
-            <div className="brand-sub">Inscription à un événement</div>
+            {site && site.sousTitre && <div className="brand-sub">{site.sousTitre}</div>}
           </div>
         </div>
+        <div style={{ marginLeft: "auto" }}></div>
+        <a className="reset-btn login-btn" href={location.pathname}>Créer un compte / Se connecter</a>
       </header>
-      <main className="public-main">
-        {err ?
-        <div className="gate-card">
+      {err && event && <div className="banner-err">{err} <button className="oi-btn" onClick={load}>Réessayer</button></div>}
+      {err && !event ?
+      <main className="gate">
+          <div className="gate-card">
             <h1 className="gate-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Lien indisponible</h1>
             <p className="gate-text">{err}</p>
             <p className="gate-text">Demande un nouveau lien à l'organisateur de l'événement.</p>
-          </div> :
-        !event ? <div className="loading">Chargement…</div> :
-        <div className="public-card">
-            <div className="pub-head">
-              {type && <span className="type-tag" style={{ color: type.color, borderColor: type.color + "66" }}>{type.label}</span>}
-              <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}</h1>
-              <div className="dh-date">{window.fmtLong(event.date)} · {window.fmtHours(event)}</div>
-              <div className="pub-facts">
-                {event.zone && <span>{event.zone}{event.difficulty ? " · " + event.difficulty : ""}</span>}
-                {event.faction && <span>Réservé à la faction {event.faction}</span>}
-                {event.ilvl > 0 && <span>ilvl {event.ilvl} requis</span>}
-                <span>{event.count} inscrit{event.count > 1 ? "s" : ""}{event.cap > 0 ? " · " + event.cap + " places" : ""}</span>
-              </div>
-              {event.description && <p className="pub-desc">{event.description}</p>}
-            </div>
-
-            {done && <div className="form-ok">{done}</div>}
-
-            {event.past ? <div className="org-empty">Cet événement est terminé : les inscriptions sont fermées.</div> :
-          mine && !editing ?
-          <div className="pub-mine">
-                <div className="pub-mine-title">Ton inscription</div>
-                <div className="pub-mine-row">
-                  <window.ClassDot cls={mine.cls} />
-                  <strong style={{ color: window.CLASSES[mine.cls] ? window.CLASSES[mine.cls].color : undefined }}>{mine.name}</strong>
-                  <span className="muted">{mine.realm ? mine.realm + " · " : ""}{mine.faction} · {mine.spec}</span>
-                  {st && <span className="pub-status" style={{ color: st.color }}>{st.label}</span>}
-                </div>
-                {mine.comment && <div className="muted">« {mine.comment} »</div>}
-                <div className="modal-actions">
-                  <button type="button" className="oi-btn danger" disabled={busy} onClick={withdraw}>Me désinscrire</button>
-                  <button type="button" className="btn-primary" onClick={() => {setDone("");setEditing(true);}}>Modifier</button>
-                </div>
-                <p className="admin-help">Ton inscription est mémorisée sur cet appareil : reviens sur ce lien pour la modifier.</p>
-              </div> :
-
-          <window.ManualPlayerForm event={event} busy={busy} key={mine ? mine.id : "new"}
-          initial={mine ? { ...mine } : blank}
-          onSave={submit} onCancel={mine ? () => setEditing(false) : null}
-          intro="Pas besoin de compte : indique le personnage avec lequel tu viens."
-          commentPlaceholder="Ex : j'arrive vers 21h15, je peux tank si besoin…"
-          submitLabel={mine ? "Enregistrer" : "M'inscrire"} />
-          }
           </div>
-        }
-        <p className="pub-foot">Tu as un compte ? <a href={location.pathname}>Ouvre le site</a> pour voir tout le planning.</p>
-      </main>
+        </main> :
+      !event ? <div className="loading">Chargement…</div> :
+      <main className="public-main">
+          <window.EventDetail event={event} me={null} busy={busy}
+        signupPanel={<LinkSignupPanel event={event} busy={busy} actions={actions} />} />
+        </main>
+      }
+    </div>);
+}
+
+// Panneau d'inscription du visiteur : ses inscriptions (comme « Mes inscriptions ») + formulaire.
+function LinkSignupPanel({ event, busy, actions }) {
+  const [editId, setEditId] = React.useState(null);
+  const [msg, setMsg] = React.useState("");
+  const [err, setErr] = React.useState("");
+  const mine = event.signups.filter((s) => s.mine);
+  const editing = mine.find((s) => s.id === editId) || null;
+  const isPvp = event.type === "pvp";
+  const benchRank = (s) => event.signups.filter((x) => x.bench && (!isPvp || x.faction === s.faction)).findIndex((x) => x.id === s.id) + 1;
+  const blank = { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "" };
+  const initial = editing ?
+  { name: editing.pseudo, realm: editing.realm, faction: editing.faction, cls: editing.cls, spec: editing.spec, status: editing.status, comment: editing.comment || "" } :
+  blank;
+  const title = editing ? "Modifier l'inscription de " + editing.pseudo : mine.length ? "Inscrire un autre personnage" : "S'inscrire à l'événement";
+
+  async function save(v) {
+    setMsg("");
+    await actions.save(v, editing ? editing.id : undefined);
+    setMsg(editing ? "Inscription modifiée." : "Tu es inscrit !");
+    setEditId(null);
+  }
+  async function withdraw(s) {
+    setErr("");setMsg("");
+    if (!confirm("Retirer " + s.pseudo + " de l'événement ?")) return;
+    try {await actions.remove(s.id);if (editId === s.id) setEditId(null);} catch (ex) {setErr(ex.message);}
+  }
+
+  return (
+    <div className="signup-wrap">
+      {mine.length > 0 &&
+      <div className="my-signups">
+          <div className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"", marginBottom: 10 }}>Mes inscriptions ({mine.length})</div>
+          {mine.map((s) => {
+          const col = window.CLASSES[s.cls] ? window.CLASSES[s.cls].color : "#ccc";
+          const st = window.STATUSES[s.status];
+          return (
+            <div key={s.id} className={"my-signup" + (editId === s.id ? " editing" : "")}>
+                <div className="ms-main">
+                  <div className="ms-line">
+                    <window.ClassDot cls={s.cls} /><strong style={{ color: col }}>{s.pseudo}</strong>
+                    <span className="ms-spec">{window.ROLES[s.role] ? window.ROLES[s.role].glyph : ""} {s.spec}</span>
+                  </div>
+                  <div className="ms-line ms-sub">
+                    <span style={{ color: st ? st.color : undefined }}>{st ? st.label : s.status}</span>
+                    {s.bench && <span className="ms-bench">remplaçant n° {benchRank(s)}</span>}
+                    {s.comment && <span className="ms-comment">« {s.comment} »</span>}
+                  </div>
+                </div>
+                {!event.past && <button type="button" className="oi-btn" onClick={() => {setMsg("");setEditId(editId === s.id ? null : s.id);}}>{editId === s.id ? "Annuler" : "Modifier"}</button>}
+                <button type="button" className="oi-btn danger" disabled={busy} onClick={() => withdraw(s)}>Retirer</button>
+              </div>);
+        })}
+          {mine.some((s) => s.bench) && <div className="ms-hint">Un remplaçant passe titulaire automatiquement dès qu'une place se libère.</div>}
+          <div className="ms-hint">Tes inscriptions sont mémorisées sur cet appareil : reviens sur ce lien pour les modifier.</div>
+        </div>
+      }
+      {msg && <div className="form-ok">{msg}</div>}
+      {err && <div className="form-err">{err}</div>}
+      {event.past ? <div className="org-empty">Cet événement est terminé : les inscriptions sont fermées.</div> :
+      <div className="signup">
+          <div className="su-head"><span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{title}</span></div>
+          <window.ManualPlayerForm key={event.id + "|" + (editing ? editing.id : "new" + mine.length)} event={event} busy={busy}
+        initial={initial} onSave={save} onCancel={editing ? () => setEditId(null) : null}
+        intro={editing || mine.length ? null : "Pas besoin de compte : indique le personnage avec lequel tu viens."}
+        commentPlaceholder="Ex : j'arrive vers 21h15, je peux tank si besoin…"
+        submitLabel={editing ? "Enregistrer" : "Confirmer l'inscription"} />
+        </div>
+      }
     </div>);
 }
 

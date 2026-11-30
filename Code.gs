@@ -378,14 +378,7 @@ const ACTIONS = {
 
   evenementParLien(req) {
     const ev = evenementDuLien_(req.lien);
-    const res = { site: parametresSite_(), event: evenementPublic_(ev) };
-    // le navigateur envoie les inscriptions qu'il a mémorisées ({id, cle}) ; on garde celle de cet événement
-    const mes = Array.isArray(req.mes) ? req.mes.slice(0, 30) : [];
-    for (let k = 0; k < mes.length; k++) {
-      const mien = mes[k] && inscriptionParCle_(ev, mes[k].id, mes[k].cle);
-      if (mien) { res.inscription = inscriptionLienPublique_(mien); break; }
-    }
-    return res;
+    return Object.assign({ site: parametresSite_() }, vueLien_(ev, req.mes));
   },
 
   inscrireParLien(req) {
@@ -395,7 +388,7 @@ const ACTIONS = {
     let existante = null;
     if (req.inscriptionId) {
       existante = inscriptionParCle_(ev, req.inscriptionId, req.cle);
-      if (!existante) fail_('Ton inscription est introuvable : elle a peut-être été retirée par l\'organisateur.');
+      if (!existante) fail_('Cette inscription est introuvable : elle a peut-être été retirée par l\'organisateur.');
     } else {
       const parLien = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id && i.joueur_manuel && lireManuel_(i).via === 'lien');
       if (parLien.length >= 80) fail_('Le nombre maximum d\'inscriptions par lien est atteint pour cet événement.');
@@ -405,14 +398,15 @@ const ACTIONS = {
     d.joueur.via = 'lien';
     d.joueur.cle = avant ? avant.cle : jetonLien_();
     const ligne = ecrireManuel_(ev, existante, d);
-    return { event: evenementPublic_(ev), inscription: Object.assign(inscriptionLienPublique_(ligne), { cle: d.joueur.cle }) };
+    const mes = (Array.isArray(req.mes) ? req.mes : []).concat([{ id: ligne.id, cle: d.joueur.cle }]);
+    return Object.assign({ inscription: { id: ligne.id, cle: d.joueur.cle } }, vueLien_(ev, mes));
   },
 
   desinscrireParLien(req) {
     const ev = evenementDuLien_(req.lien);
     const mien = inscriptionParCle_(ev, req.inscriptionId, req.cle);
     if (mien) remove_('Inscriptions', [mien]);
-    return { event: evenementPublic_(ev) };
+    return vueLien_(ev, req.mes);
   },
 
   desinscrire(req) {
@@ -649,54 +643,8 @@ function etat_(moi) {
   const nomCompte = {};
   tousComptes.forEach((c) => { nomCompte[c.id] = c.nom; });
 
-  const evenements = rows_('Evenements').map((e) => ({
-    id: e.id,
-    title: e.titre,
-    organizer: nomCompte[e.cree_par] || '',
-    canEdit: peutGerer_(moi, e),
-    link: peutGerer_(moi, e) ? e.lien || '' : '',
-    type: e.type,
-    date: e.date,
-    time: e.heure,
-    endTime: e.heure_fin || '',
-    cap: Number(e.places) || 0,
-    ilvl: Number(e.ilvl) || 0,
-    desc: e.description,
-    zone: e.zone || '',
-    faction: e.faction || '',
-    difficulty: e.difficulte || '',
-    signups: marquerRemplacants_({ type: e.type, zone: e.zone, faction: e.faction, places: e.places, cap: Number(e.places) || 0 }, inscriptions
-      .filter((i) => i.evenement_id === e.id && (persoParId[i.perso_id] || i.joueur_manuel))
-      .map((i) => {
-        const m = i.joueur_manuel ? lireManuel_(i) : null;
-        const p = m ? { id: 'm:' + (m.nom + '-' + m.royaume).toLowerCase(), nom: m.nom, classe: m.classe, race: '', faction: m.faction, royaume: m.royaume } : persoParId[i.perso_id];
-        const s = {
-          id: i.id,
-          mine: !!moi && !m && i.compte_id === moi.id,
-          manual: !!m,
-          viaLink: !!m && m.via === 'lien',
-          charId: p.id,
-          pseudo: p.nom,
-          cls: p.classe,
-          race: race_(p.race),
-          faction: p.faction,
-          realm: p.royaume || '',
-          spec: i.spe,
-          role: i.role,
-          status: i.statut,
-          comment: i.commentaire || '',
-          group: Number(i.groupe) || 0,
-          bench: false,
-          ordre: (i.inscrit_le || i.maj_le || '') + i.id,
-        };
-        if (gestion) {
-          s.compte = m ? (m.via === 'lien' ? 'Inscrit via le lien' : 'Ajouté par ' + (nomCompte[m.ajoute_par] || '?')) : nomCompte[i.compte_id] || '?';
-          s.compteId = i.compte_id;
-          s.majLe = i.maj_le;
-        }
-        return s;
-      })),
-  }));
+  const ctx = { moi: moi, gestion: gestion, persoParId: persoParId, inscriptions: inscriptions, nomCompte: nomCompte, mesLien: {} };
+  const evenements = rows_('Evenements').map((e) => vueEvenement_(e, ctx));
 
   let me = null;
   let comptes;
@@ -722,6 +670,59 @@ function etat_(moi) {
   if (comptes) res.comptes = comptes;
   if (ROLES_STAFF.includes(moi.role)) res.codeInvitation = codeInvitation_();
   return res;
+}
+
+// Un événement tel qu'un membre le voit (ctx.moi null = visiteur du lien unique ; ctx.mesLien = ses inscriptions).
+function vueEvenement_(e, ctx) {
+  const moi = ctx.moi;
+  return {
+    id: e.id,
+    title: e.titre,
+    organizer: ctx.nomCompte[e.cree_par] || '',
+    canEdit: peutGerer_(moi, e),
+    link: peutGerer_(moi, e) ? e.lien || '' : '',
+    type: e.type,
+    date: e.date,
+    time: e.heure,
+    endTime: e.heure_fin || '',
+    cap: Number(e.places) || 0,
+    ilvl: Number(e.ilvl) || 0,
+    desc: e.description,
+    zone: e.zone || '',
+    faction: e.faction || '',
+    difficulty: e.difficulte || '',
+    signups: marquerRemplacants_({ type: e.type, zone: e.zone, faction: e.faction, places: e.places, cap: Number(e.places) || 0 }, ctx.inscriptions
+      .filter((i) => i.evenement_id === e.id && (ctx.persoParId[i.perso_id] || i.joueur_manuel))
+      .map((i) => {
+        const m = i.joueur_manuel ? lireManuel_(i) : null;
+        const p = m ? { id: 'm:' + (m.nom + '-' + m.royaume).toLowerCase(), nom: m.nom, classe: m.classe, race: '', faction: m.faction, royaume: m.royaume } : ctx.persoParId[i.perso_id];
+        const s = {
+          id: i.id,
+          mine: moi ? !m && i.compte_id === moi.id : !!ctx.mesLien[i.id],
+          manual: !!m,
+          viaLink: !!m && m.via === 'lien',
+          charId: p.id,
+          pseudo: p.nom,
+          cls: p.classe,
+          race: race_(p.race),
+          faction: p.faction,
+          realm: p.royaume || '',
+          spec: i.spe,
+          role: i.role,
+          status: i.statut,
+          comment: i.commentaire || '',
+          group: Number(i.groupe) || 0,
+          bench: false,
+          ordre: (i.inscrit_le || i.maj_le || '') + i.id,
+        };
+        if (ctx.gestion) {
+          s.compte = m ? (m.via === 'lien' ? 'Inscrit via le lien' : 'Ajouté par ' + (ctx.nomCompte[m.ajoute_par] || '?')) : ctx.nomCompte[i.compte_id] || '?';
+          s.compteId = i.compte_id;
+          s.majLe = i.maj_le;
+        }
+        return s;
+      })),
+  };
 }
 
 function codeInvitation_() {
@@ -854,21 +855,21 @@ function inscriptionParCle_(ev, id, cle) {
     lireManuel_(i).via === 'lien' && lireManuel_(i).cle === String(cle)) || null;
 }
 
-function inscriptionLienPublique_(i) {
-  const m = lireManuel_(i);
-  return { id: i.id, name: m.nom, realm: m.royaume, faction: m.faction, cls: m.classe, spec: i.spe, role: i.role, status: i.statut, comment: i.commentaire || '' };
-}
-
-// Ce que voit une personne sans compte : l'événement du lien et le nombre d'inscrits, rien d'autre.
-function evenementPublic_(ev) {
-  const insc = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id && i.statut !== 'absent');
-  const zone = ev.type === 'pvp' ? zonesJcj_()[ev.zone] : null;
-  return {
-    title: ev.titre, type: ev.type, date: ev.date, time: ev.heure, endTime: ev.heure_fin || '',
-    zone: ev.zone || '', difficulty: ev.difficulte || '', faction: ev.faction || '',
-    cap: Number(ev.places) || 0, ilvl: Number(ev.ilvl) || 0, description: ev.description || '',
-    count: insc.length, pvpMode: zone ? zone.mode : '', past: ev.date < aujourdhui_(),
-  };
+// Le visiteur du lien voit cet événement exactement comme dans l'Espace membre (roster compris), et rien d'autre.
+// mes : inscriptions mémorisées par son navigateur [{id, cle}] — seules celles dont la clé est bonne sont « à lui ».
+function vueLien_(ev, mes) {
+  const persoParId = {};
+  rows_('Personnages').forEach((p) => { persoParId[p.id] = p; });
+  const nomCompte = {};
+  rows_('Comptes').forEach((c) => { nomCompte[c.id] = c.nom; });
+  const mesLien = {};
+  (Array.isArray(mes) ? mes.slice(0, 50) : []).forEach((x) => {
+    if (x && inscriptionParCle_(ev, x.id, x.cle)) mesLien[x.id] = true;
+  });
+  const ctx = { moi: null, gestion: false, persoParId: persoParId, inscriptions: rows_('Inscriptions'), nomCompte: nomCompte, mesLien: mesLien };
+  const event = vueEvenement_(ev, ctx);
+  event.past = ev.date < aujourdhui_();
+  return { event: event, catalogue: catalogue_().map(categoriePublique_) };
 }
 
 function aujourdhui_() {
