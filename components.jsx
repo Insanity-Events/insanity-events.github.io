@@ -121,7 +121,7 @@ function EventRow({ event, active, onClick }) {
           <TypeTag type={event.type} small />
           <span className="er-date">{fmtShort(event.date)} · {fmtHours(event)}</span>
         </div>
-        <div className="er-title">{event.title}</div>
+        <div className="er-title">{event.title}{event.cancelled && <span className="cancel-badge">Annulé</span>}</div>
         <div className="er-roles">
           {event.type === "pvp" ? <FactionChips event={event} /> :
           <>
@@ -571,6 +571,7 @@ function SignupInner({ event, me, mine, editing, busy, onSubmit, onCancel }) {
   const [spec, setSpec] = useState(editing ? editing.spec : defaultSpec(startChar));
   const [status, setStatus] = useState(editing ? editing.status : "confirmed");
   const [comment, setComment] = useState(editing ? editing.comment || "" : "");
+  const [ilvl, setIlvl] = useState(editing && editing.ilvl ? String(editing.ilvl) : "");
   const [err, setErr] = useState("");
 
   const isNew = charId === "new";
@@ -598,7 +599,7 @@ function SignupInner({ event, me, mine, editing, busy, onSubmit, onCancel }) {
     setErr("");
     try {
       await onSubmit({ persoId: isNew ? undefined : charId, perso: isNew ? { ...draft, name: draft.name.trim() } : undefined,
-        spe: curSpec, role, statut: status, commentaire: comment.trim() });
+        spe: curSpec, role, statut: status, commentaire: comment.trim(), ilvl: ilvl === "" ? "" : Number(ilvl) });
       if (!editing) {setComment("");}
     } catch (ex) {setErr(ex.message);}
   }
@@ -661,6 +662,10 @@ function SignupInner({ event, me, mine, editing, busy, onSubmit, onCancel }) {
         <span className="field-label">Commentaire (facultatif)</span>
         <input className="inp" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={140} placeholder="Ex : j'arrive vers 21h15, je peux tank si besoin…" />
       </label>
+      <label className="field">
+        <span className="field-label">Niveau d'objet (ilvl, facultatif)</span>
+        <input className="inp ilvl-inp" type="number" min="0" max="2000" value={ilvl} onChange={(e) => setIlvl(e.target.value)} placeholder="Ex : 680" />
+      </label>
 
       {role && <div className="role-preview">Rôle : <strong style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</strong></div>}
       {err && <div className="form-err">{err}</div>}
@@ -692,7 +697,7 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
 
 // ---- Joueurs sans compte, ajoutés à la main par l'organisateur ----
 function emptyManual(event) {
-  return { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "" };
+  return { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "", ilvl: "" };
 }
 
 function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
@@ -772,6 +777,10 @@ function ManualPlayerForm({ event, initial, busy, onSave, onCancel, intro, submi
           <span className="field-label">Commentaire (facultatif)</span>
           <input className="inp" value={v.comment} onChange={(e) => set({ comment: e.target.value })} maxLength={140} placeholder={commentPlaceholder || "Ex : vient via Discord, retard possible"} />
         </label>
+        <label className="field">
+          <span className="field-label">Niveau d'objet (ilvl, facultatif)</span>
+          <input className="inp ilvl-inp" type="number" min="0" max="2000" value={v.ilvl || ""} onChange={(e) => set({ ilvl: e.target.value })} placeholder="Ex : 680" />
+        </label>
         {err && <div className="form-err">{err}</div>}
         <div className="modal-actions">
           {onCancel && <button type="button" className="oi-btn" onClick={onCancel}>Annuler</button>}
@@ -789,6 +798,49 @@ function ManualAddButton({ event, actions }) {
       {form && <ManualPlayerModal event={event} initial={form} busy={actions.busy} onClose={() => setForm(null)}
       onSave={(v) => actions.saveManual(event.id, v)} />}
     </>);
+}
+
+// ---- Pointage de la présence réelle (organisateur, à partir du jour de l'événement) ----
+const POINTAGES = [["", "—"], ["present", "Présent"], ["retard", "En retard"], ["absent", "Absent"]];
+
+function PointagePanel({ event, actions }) {
+  const [open, setOpen] = useState(false);
+  const [fin, setFin] = useState(event.realEnd || "");
+  const [err, setErr] = useState("");
+  useEffect(() => {setFin(event.realEnd || "");}, [event.id, event.realEnd]);
+  if (!actions || !actions.point || event.date > window.isoDate(new Date())) return null;
+  const ordre = (s) => s.bench ? 1 : s.status === "absent" ? 2 : 0;
+  const list = [...event.signups].sort((a, b) => ordre(a) - ordre(b) || a.pseudo.localeCompare(b.pseudo));
+  const n = (k) => event.signups.filter((s) => (s.pointage || "") === k).length;
+  const run = (p) => {setErr("");actions.point(event.id, p).catch((ex) => setErr(ex.message));};
+  return (
+    <div className="pointage-box">
+      <button type="button" className={"oi-btn" + (open ? " on" : "")} onClick={() => setOpen(!open)}>
+        {open ? "Fermer le pointage" : "Pointage de la présence"}
+      </button>
+      <span className="gt-hint">{n("present")} présent{n("present") > 1 ? "s" : ""} · {n("retard")} en retard · {n("absent")} absent{n("absent") > 1 ? "s" : ""} · {n("")} non pointé{n("") > 1 ? "s" : ""}</span>
+      {open &&
+      <div className="pointage-list">
+          <p className="admin-help">Indique qui était réellement là. Sert aux statistiques de présence (no-show, retards, remplaçants appelés).</p>
+          {list.map((s) =>
+        <div key={s.id} className="gm-row pointage-row">
+              <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} />
+              <span className="manual-status">{s.bench ? "remplaçant" : (window.STATUSES[s.status] || {}).label}</span>
+              <select className={"status-pick pt-" + (s.pointage || "none")} value={s.pointage || ""} disabled={actions.busy}
+          onChange={(e) => run({ inscriptionId: s.id, pointage: e.target.value })}>
+                {POINTAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+        )}
+          <label className="field pointage-fin">
+            <span className="field-label">Heure de fin réelle{event.endTime ? " (prévue : " + event.endTime + ")" : ""}</span>
+            <input className="inp" type="time" value={fin} onChange={(e) => setFin(e.target.value)}
+          onBlur={() => {if (fin !== (event.realEnd || "")) run({ finReelle: fin });}} />
+          </label>
+        </div>
+      }
+      {err && <div className="form-err">{err}</div>}
+    </div>);
 }
 
 function linkUrl(token) {
@@ -842,7 +894,7 @@ function ManualPlayers({ event, actions }) {
   const [err, setErr] = useState("");
   const list = event.signups.filter((s) => s.manual);
   if (list.length === 0) return null;
-  const edit = (s) => setForm({ id: s.id, name: s.pseudo, realm: s.realm, faction: s.faction, cls: s.cls, spec: s.spec, status: s.status, comment: s.comment || "" });
+  const edit = (s) => setForm({ id: s.id, name: s.pseudo, realm: s.realm, faction: s.faction, cls: s.cls, spec: s.spec, status: s.status, comment: s.comment || "", ilvl: s.ilvl ? String(s.ilvl) : "" });
   return (
     <div className="manual-box">
       <div className="manual-head">
@@ -868,9 +920,24 @@ function ManualPlayers({ event, actions }) {
     </div>);
 }
 
+// Groupes calculés d'un événement (JcJ : par camp ; donjon) — utilisé par les statistiques
+function eventGroups(event) {
+  if (event.type === "pvp") {
+    const out = [];
+    pvpSides(event).forEach((f) => {
+      const list = sideCount(event, f);
+      const r = window.pvpRule(event, list.length + sideBench(event, f).length);
+      buildGroups(list, r).groups.forEach((g) => out.push({ members: g.members, faction: f }));
+    });
+    return out;
+  }
+  if (event.type === "mythic") return buildDungeonGroups(event.signups.filter((s) => s.status === "confirmed")).map((g) => ({ members: g.members }));
+  return [];
+}
+
 Object.assign(window, {
-  fmtHours,
-  ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton,
+  fmtHours, eventGroups,
+  ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });

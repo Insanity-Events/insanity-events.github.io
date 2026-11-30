@@ -163,6 +163,10 @@ function CharacterFields({ value, onChange }) {
           <SpecPicker cls={v.cls} value={v.spec} onChange={(s) => set({ spec: s })} />
         </div>
       }
+      <label className="check-line">
+        <input type="checkbox" checked={!!v.main} onChange={(e) => set({ main: e.target.checked })} />
+        <span>Personnage principal (« main ») — les autres sont des rerolls</span>
+      </label>
     </>);
 
 }
@@ -267,7 +271,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
               <div key={c.id} className="char-item">
                   <window.ClassDot cls={c.cls} size={12} />
                   <div className="ci-main">
-                    <div className="ci-name" style={{ color: col }}>{c.name}</div>
+                    <div className="ci-name" style={{ color: col }}>{c.name}{c.main && <span className="main-badge" title="Personnage principal">★ main</span>}</div>
                     <div className="ci-meta">{c.realm ? c.realm : <span className="ci-missing">royaume à renseigner</span>} · {c.race} · {c.cls} · {c.spec} · {c.faction}</div>
                   </div>
                   <button className="oi-btn" onClick={() => setEdit({ ...c })}>Modifier</button>

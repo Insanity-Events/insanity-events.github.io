@@ -24,6 +24,7 @@ function PublicSignup({ token, api, style, className }) {
     try {apply(await api("evenementParLien", { lien: token, mes: lienAll() }));setErr("");} catch (ex) {setErr(ex.message);}
   }
   React.useEffect(() => {
+    if (window.trackView) window.trackView("lien");
     load();
     const id = setInterval(() => {if (!document.hidden) load();}, 60000);
     return () => clearInterval(id);
@@ -42,6 +43,7 @@ function PublicSignup({ token, api, style, className }) {
   const actions = {
     save: (v, id) => call("inscrireParLien", {
       inscriptionId: id, cle: id ? lienCle(id) : undefined, statut: v.status, commentaire: v.comment,
+      ilvl: v.ilvl === "" || v.ilvl == null ? "" : Number(v.ilvl),
       joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role }
     }),
     remove: async (id) => {
@@ -90,9 +92,9 @@ function LinkSignupPanel({ event, busy, actions }) {
   const editing = mine.find((s) => s.id === editId) || null;
   const isPvp = event.type === "pvp";
   const benchRank = (s) => event.signups.filter((x) => x.bench && (!isPvp || x.faction === s.faction)).findIndex((x) => x.id === s.id) + 1;
-  const blank = { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "" };
+  const blank = { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "", ilvl: "" };
   const initial = editing ?
-  { name: editing.pseudo, realm: editing.realm, faction: editing.faction, cls: editing.cls, spec: editing.spec, status: editing.status, comment: editing.comment || "" } :
+  { name: editing.pseudo, realm: editing.realm, faction: editing.faction, cls: editing.cls, spec: editing.spec, status: editing.status, comment: editing.comment || "", ilvl: editing.ilvl ? String(editing.ilvl) : "" } :
   blank;
   const title = editing ? "Modifier l'inscription de " + editing.pseudo : mine.length ? "Inscrire un autre personnage" : "S'inscrire à l'événement";
 
@@ -139,7 +141,8 @@ function LinkSignupPanel({ event, busy, actions }) {
       }
       {msg && <div className="form-ok">{msg}</div>}
       {err && <div className="form-err">{err}</div>}
-      {event.past ? <div className="org-empty">Cet événement est terminé : les inscriptions sont fermées.</div> :
+      {event.cancelled ? <div className="org-empty">Cet événement est annulé.</div> :
+      event.past ? <div className="org-empty">Cet événement est terminé : les inscriptions sont fermées.</div> :
       <div className="signup">
           <div className="su-head"><span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{title}</span></div>
           <window.ManualPlayerForm key={event.id + "|" + (editing ? editing.id : "new" + mine.length)} event={event} busy={busy}

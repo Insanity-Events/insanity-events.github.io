@@ -54,7 +54,7 @@ function zoneOptgroups() {
   return out;
 }
 
-function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen }) {
+function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, onCancel }) {
   const [form, setForm] = useStateOrg(emptyForm());
   const [editId, setEditId] = useStateOrg(null);
   const [flash, setFlash] = useStateOrg("");
@@ -270,7 +270,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen }) 
                     <window.TypeTag type={ev.type} small />
                     <span className="oi-date">{window.fmtShort(ev.date)} · {window.fmtHours(ev)}</span>
                   </div>
-                  <button type="button" className="oi-title oi-link" title="Ouvrir l'événement" onClick={() => onOpen && onOpen(ev)}>{ev.title}</button>
+                  <button type="button" className="oi-title oi-link" title="Ouvrir l'événement" onClick={() => onOpen && onOpen(ev)}>{ev.title}{ev.cancelled && <span className="cancel-badge">Annulé</span>}</button>
                   <div className="oi-meta">
                     {[
                     total + (ev.cap ? "/" + ev.cap : "") + " inscrits",
@@ -285,6 +285,9 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen }) 
                 {ev.canEdit &&
                 <div className="oi-actions">
                   <button className="oi-btn" onClick={() => startEdit(ev)}>Modifier</button>
+                  {onCancel && <button className="oi-btn" disabled={busy} onClick={() => {
+                    if (ev.cancelled || confirm("Annuler « " + ev.title + " » ? Il reste visible avec la mention « Annulé », les inscriptions sont fermées et conservées.")) onCancel(ev.id, !ev.cancelled).catch((ex) => setErr(ex.message));
+                  }}>{ev.cancelled ? "Rétablir" : "Annuler"}</button>}
                   <button className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer « " + ev.title + " » et toutes ses inscriptions ?")) onDelete(ev.id).catch((ex) => setErr(ex.message));}}>Suppr.</button>
                 </div>}
               </div>);

@@ -20,11 +20,15 @@
 const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
-  Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin', 'lien'],
-  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe', 'joueur_manuel'],
+  Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume', 'principal'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin', 'lien', 'statut', 'fin_reelle'],
+  Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe', 'joueur_manuel', 'cree_le', 'pointage', 'ilvl'],
   Parametres: ['cle', 'valeur'],
   Categories: ['id', 'type', 'groupe', 'nom', 'mode', 'par_faction', 'taille', 'ordre', 'actif'],
+  // Journal d'audit : une ligne par action (et par erreur) — sert aux statistiques
+  Journal: ['id', 'quand', 'sid', 'compte_id', 'acteur', 'action', 'evenement_id', 'inscription_id', 'details'],
+  // Fréquentation : une ligne par page vue
+  Visites: ['quand', 'sid', 'page', 'appareil', 'compte_id'],
 };
 
 const PARAMETRES_DEFAUT = {
@@ -176,26 +180,142 @@ function initialiser() {
   Object.keys(TABLES).forEach(table_);
 }
 
+// Actions en lecture seule : ni verrou, ni journal
+const LECTURES = ['etat', 'statistiques', 'evenementParLien'];
+// Actions qui peuvent faire passer quelqu'un titulaire / remplaçant
+const ACTIONS_REMPLACANTS = ['inscrire', 'desinscrire', 'modifierInscription', 'ajouterJoueurManuel', 'inscrireParLien', 'desinscrireParLien', 'modifierEvenement'];
+let JOURNAL = null;
+
 function handle_(req) {
   MEMO = {};
   SS = null;
   FEUILLES = {};
-  const action = ACTIONS[req && req.action];
+  JOURNAL = { details: {} };
+  const t0 = Date.now();
+  const nom = req && req.action;
+  const action = ACTIONS[nom];
   if (!action) return json_({ ok: false, erreur: 'Action inconnue.' });
   const lock = LockService.getScriptLock();
-  const ecriture = req.action !== 'etat';
+  const ecriture = LECTURES.indexOf(nom) < 0;
+  const journalise = ecriture && nom !== 'visite';
+  let erreur = false;
   try {
     if (ecriture) lock.waitLock(20000);
+    let avant = null;
+    if (ACTIONS_REMPLACANTS.indexOf(nom) >= 0) { try { avant = etatRemplacants_(evenementVise_(req)); } catch (e) { avant = null; } }
     const res = action(req);
+    if (journalise) {
+      try {
+        journaliser_(req, nom, null);
+        if (avant) journaliserRemplacants_(req, avant);
+      } catch (e) { /* le journal ne doit jamais faire échouer l'action */ }
+    }
     return json_(Object.assign({ ok: true }, res));
   } catch (err) {
+    erreur = true;
     const msg = err && err.utilisateur ? err.message : 'Erreur serveur : ' + (err && err.message);
+    if (journalise) {
+      try { journaliser_(req, nom, { message: msg, type: err && err.utilisateur ? 'validation' : 'exception' }); } catch (e) { /* rien */ }
+    }
     return json_({ ok: false, erreur: msg });
   } finally {
     if (ecriture) {
       try { lock.releaseLock(); } catch (e) { /* rien */ }
     }
+    try { mesurer_(nom, Date.now() - t0, erreur); } catch (e) { /* rien */ }
   }
+}
+
+// ───────────────────────── Journal ─────────────────────────
+
+const CHAMPS_JOURNAL = ['statut', 'role', 'spe', 'groupe', 'sens', 'desactiver', 'retirer', 'pointage', 'finReelle', 'annule', 'generer'];
+
+function journaliser_(req, nom, erreur) {
+  const moi = JOURNAL.compte || auth_(req.jeton);
+  const lien = nom === 'inscrireParLien' || nom === 'desinscrireParLien';
+  const d = {};
+  CHAMPS_JOURNAL.forEach((k) => { if (req[k] !== undefined && req[k] !== '') d[k] = req[k]; });
+  Object.assign(d, JOURNAL.details);
+  if (erreur) Object.assign(d, erreur);
+  if (nom === 'creerCompte' || nom === 'connexion') d.nom = String(req.nom || '').slice(0, 24);
+  if (nom === 'creerCompte') d.code = String(req.codeInvitation || '').trim().slice(0, 32);
+  if (lien || nom === 'ajouterJoueurManuel') {
+    const j = req.joueur || {};
+    d.perso = String(j.name || '').slice(0, 24);
+  }
+  let evId = JOURNAL.evenement_id || req.evenementId || '';
+  let insId = JOURNAL.inscription_id || req.inscriptionId || '';
+  if (!evId && (nom === 'modifierEvenement' || nom === 'supprimerEvenement')) evId = req.id || '';
+  if (!evId && insId) {
+    const i = (MEMO.Inscriptions || []).find((x) => x.id === insId);
+    if (i) evId = i.evenement_id;
+  }
+  if (!evId && JOURNAL.evenement_lien) evId = JOURNAL.evenement_lien;
+  insert_('Journal', {
+    id: newId_('j_'),
+    quand: maintenant_(),
+    sid: String(req.sid || '').slice(0, 40),
+    compte_id: moi ? moi.id : '',
+    acteur: moi ? moi.nom : lien ? 'Visiteur (lien)' : '',
+    action: erreur ? 'erreur:' + nom : nom,
+    evenement_id: evId,
+    inscription_id: insId,
+    details: JSON.stringify(d).slice(0, 1000),
+  });
+}
+
+function evenementVise_(req) {
+  if (req.evenementId) return req.evenementId;
+  if (req.action === 'modifierEvenement') return req.id;
+  if (req.inscriptionId) {
+    const i = rows_('Inscriptions').find((x) => x.id === req.inscriptionId);
+    if (i) return i.evenement_id;
+  }
+  if (req.lien) {
+    const ev = rows_('Evenements').find((e) => e.lien && e.lien === String(req.lien));
+    if (ev) return ev.id;
+  }
+  return '';
+}
+
+// Photo « qui est titulaire / remplaçant » d'un événement, pour repérer les promotions
+function etatRemplacants_(evId) {
+  if (!evId) return null;
+  const ev = rows_('Evenements').find((e) => e.id === evId);
+  if (!ev) return null;
+  const persoParId = {};
+  rows_('Personnages').forEach((p) => { persoParId[p.id] = p; });
+  const v = vueEvenement_(ev, { moi: null, gestion: false, persoParId: persoParId, inscriptions: rows_('Inscriptions'), nomCompte: {}, mesLien: {} });
+  const res = { evId: evId, places: {} };
+  v.signups.forEach((x) => { res.places[x.id] = x.bench ? 'remplacant' : x.status === 'absent' ? 'absent' : 'titulaire'; });
+  return res;
+}
+
+function journaliserRemplacants_(req, avant) {
+  const apres = etatRemplacants_(avant.evId);
+  if (!apres) return;
+  const lignes = [];
+  Object.keys(apres.places).forEach((id) => {
+    const a = avant.places[id], b = apres.places[id];
+    let action = '';
+    if (a === 'remplacant' && b === 'titulaire') action = 'promu';
+    else if (b === 'remplacant' && a !== 'remplacant') action = 'mis_remplacant';
+    if (action) {
+      lignes.push({ id: newId_('j_'), quand: maintenant_(), sid: '', compte_id: '', acteur: 'automatique', action: action,
+        evenement_id: avant.evId, inscription_id: id, details: '{}' });
+    }
+  });
+  insertMany_('Journal', lignes);
+}
+
+// Mesures techniques par jour (nombre de requêtes, durée, erreurs) dans les propriétés du script
+function mesurer_(nom, ms, erreur) {
+  const props = PropertiesService.getScriptProperties();
+  const cle = 'tech_' + aujourdhui_();
+  const t = JSON.parse(props.getProperty(cle) || '{"n":0,"ms":0,"max":0,"err":0,"a":{}}');
+  t.n++; t.ms += ms; t.max = Math.max(t.max, ms); if (erreur) t.err++;
+  t.a[nom] = (t.a[nom] || 0) + 1;
+  props.setProperty(cle, JSON.stringify(t));
 }
 
 function json_(obj) {
@@ -239,6 +359,8 @@ const ACTIONS = {
     };
     definirMdp_(compte, mdp);
     insert_('Comptes', compte);
+    JOURNAL.compte = compte;
+    JOURNAL.details.codeOk = comptes.length > 0;
     const jeton = nouvelleSession_(compte.id);
     return Object.assign({ jeton: jeton }, etat_(compte));
   },
@@ -263,6 +385,7 @@ const ACTIONS = {
       definirMdp_(compte, mdp);
       update_('Comptes', compte._row, compte);
     }
+    JOURNAL.compte = compte;
     const jeton = nouvelleSession_(compte.id);
     return Object.assign({ jeton: jeton, motDePasseFaible: mdpFaible_(mdp, compte.nom) }, etat_(compte));
   },
@@ -292,6 +415,7 @@ const ACTIONS = {
     const moi = exigeCompte_(req);
     const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
     if (!ev) fail_('Événement introuvable.');
+    if (ev.statut === 'annule') fail_('Cet événement est annulé.');
     let persoId = req.persoId;
     if (!persoId && req.perso) persoId = creerOuMajPerso_(moi, req.perso).id;
     const perso = rows_('Personnages').find((p) => p.id === persoId && p.compte_id === moi.id);
@@ -329,7 +453,7 @@ const ACTIONS = {
       const changeCamp = ev.type === 'pvp' && ancienPerso && ancienPerso.faction !== perso.faction;
       if (existante.statut !== 'absent' && !changeCamp) inscritLe = existante.inscrit_le || existante.maj_le;
     }
-    const ligne = {
+    const ligne = Object.assign({}, existante || {}, {
       id: existante ? existante.id : newId_('i_'),
       evenement_id: ev.id,
       compte_id: moi.id,
@@ -340,9 +464,15 @@ const ACTIONS = {
       maj_le: maintenant_(),
       inscrit_le: inscritLe,
       commentaire: commentaire,
-    };
+      cree_le: existante ? existante.cree_le || existante.inscrit_le || '' : maintenant_(),
+      ilvl: lireIlvl_(req.ilvl, existante),
+    });
     if (existante) update_('Inscriptions', existante._row, ligne);
     else insert_('Inscriptions', ligne);
+    JOURNAL.inscription_id = ligne.id;
+    JOURNAL.details.nouvelle = !existante;
+    JOURNAL.details.perso = perso.nom;
+    JOURNAL.details.persoId = perso.id;
     return etat_(moi);
   },
 
@@ -384,6 +514,7 @@ const ACTIONS = {
   inscrireParLien(req) {
     const ev = evenementDuLien_(req.lien);
     if (ev.date < aujourdhui_()) fail_('Cet événement est terminé.');
+    if (ev.statut === 'annule') fail_('Cet événement est annulé.');
     const d = lireJoueurManuel_(req, ev);
     let existante = null;
     if (req.inscriptionId) {
@@ -404,6 +535,7 @@ const ACTIONS = {
 
   desinscrireParLien(req) {
     const ev = evenementDuLien_(req.lien);
+    JOURNAL.evenement_lien = ev.id;
     const mien = inscriptionParCle_(ev, req.inscriptionId, req.cle);
     if (mien) remove_('Inscriptions', [mien]);
     return vueLien_(ev, req.mes);
@@ -434,6 +566,12 @@ const ACTIONS = {
     exigeGestion_(moi, ancien);
     const ev = Object.assign({}, ancien, lireEvenement_(req.evenement || {}));
     update_('Evenements', ancien._row, ev);
+    if (ev.date !== ancien.date || ev.heure !== ancien.heure) {
+      JOURNAL.details.reporte = true;
+      JOURNAL.details.avant = ancien.date + ' ' + ancien.heure;
+      JOURNAL.details.apres = ev.date + ' ' + ev.heure;
+    }
+    if (String(ev.places) !== String(ancien.places)) JOURNAL.details.places = ancien.places + ' → ' + ev.places;
     return etat_(moi);
   },
 
@@ -442,6 +580,8 @@ const ACTIONS = {
     const ev = rows_('Evenements').find((e) => e.id === req.id);
     if (!ev) fail_('Événement introuvable.');
     exigeGestion_(moi, ev);
+    JOURNAL.details.titre = ev.titre;
+    JOURNAL.details.date = ev.date;
     remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === ev.id));
     remove_('Evenements', [ev]);
     return etat_(moi);
@@ -489,10 +629,12 @@ const ACTIONS = {
     const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId);
     if (!ins) fail_('Inscription introuvable.');
     exigeGestion_(moi, rows_('Evenements').find((e) => e.id === ins.evenement_id) || {});
+    JOURNAL.evenement_id = ins.evenement_id;
     if (req.retirer) {
       remove_('Inscriptions', [ins]);
     } else {
       if (!STATUTS.includes(req.statut)) fail_('Statut invalide.');
+      JOURNAL.details.avant = ins.statut;
       ins.statut = req.statut;
       ins.maj_le = maintenant_();
       update_('Inscriptions', ins._row, ins);
@@ -505,6 +647,8 @@ const ACTIONS = {
     let code = String(req.code || '').trim();
     if (req.generer) code = genererCode_();
     if (!/^[A-Za-z0-9-]{4,32}$/.test(code)) fail_('Le code doit faire 4 à 32 caractères (lettres, chiffres et tirets).');
+    JOURNAL.details.ancien = codeInvitation_();
+    JOURNAL.details.nouveau = code;
     ecrireParametre_('code_invitation', code);
     return etat_(moi);
   },
@@ -617,12 +761,80 @@ const ACTIONS = {
     return etat_(moi);
   },
 
+  // Pointage de la présence réelle (après l'événement) : present | retard | absent | ''
+  pointer(req) {
+    const moi = exigeRole_(req, ROLES_ORGA);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
+    if (req.inscriptionId) {
+      const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId && i.evenement_id === ev.id);
+      if (!ins) fail_('Inscription introuvable.');
+      const p = String(req.pointage || '');
+      if (['', 'present', 'retard', 'absent'].indexOf(p) < 0) fail_('Pointage invalide.');
+      JOURNAL.details.avant = ins.pointage || '';
+      ins.pointage = p;
+      update_('Inscriptions', ins._row, ins);
+    }
+    if (req.finReelle !== undefined) {
+      const f = String(req.finReelle || '');
+      if (f && !/^\d{2}:\d{2}$/.test(f)) fail_('Heure de fin invalide.');
+      update_('Evenements', ev._row, Object.assign({}, ev, { fin_reelle: f }));
+    }
+    return etat_(moi);
+  },
+
+  annulerEvenement(req) {
+    const moi = exigeRole_(req, ROLES_ORGA);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
+    update_('Evenements', ev._row, Object.assign({}, ev, { statut: req.annule ? 'annule' : '' }));
+    return etat_(moi);
+  },
+
+  changerEffectif(req) {
+    const moi = exigeRole_(req, ROLES_STAFF);
+    const n = Math.floor(Number(req.effectif));
+    if (!(n >= 0 && n <= 100000)) fail_('Effectif invalide.');
+    ecrireParametre_('effectif', String(n));
+    JOURNAL.details.effectif = n;
+    return statistiques_(moi);
+  },
+
+  // Page vue (compteur de visites intégré, sans outil externe)
+  visite(req) {
+    const sid = String(req.sid || '').slice(0, 40);
+    if (!sid) return {};
+    const cache = CacheService.getScriptCache();
+    const cle = 'vis_' + sid;
+    const n = Number(cache.get(cle) || 0);
+    if (n >= 300) return {};
+    cache.put(cle, String(n + 1), 21600);
+    const moi = auth_(req.jeton);
+    insert_('Visites', {
+      quand: maintenant_(),
+      sid: sid,
+      page: String(req.page || '').slice(0, 24),
+      appareil: req.appareil === 'mobile' ? 'mobile' : 'ordinateur',
+      compte_id: moi ? moi.id : '',
+    });
+    return {};
+  },
+
+  statistiques(req) {
+    return statistiques_(exigeRole_(req, ROLES_STAFF));
+  },
+
   changerRole(req) {
     const moi = exigeRole_(req, ['admin']);
     if (!ROLES_COMPTE.includes(req.role)) fail_('Rôle invalide.');
     if (req.compteId === moi.id) fail_('Tu ne peux pas modifier ton propre rôle.');
     const cible = rows_('Comptes').find((c) => c.id === req.compteId);
     if (!cible) fail_('Compte introuvable.');
+    JOURNAL.details.cible = cible.nom;
+    JOURNAL.details.cibleId = cible.id;
+    JOURNAL.details.avant = cible.role;
     cible.role = req.role;
     update_('Comptes', cible._row, cible);
     return etat_(moi);
@@ -691,6 +903,8 @@ function vueEvenement_(e, ctx) {
     zone: e.zone || '',
     faction: e.faction || '',
     difficulty: e.difficulte || '',
+    cancelled: e.statut === 'annule',
+    realEnd: e.fin_reelle || '',
     signups: marquerRemplacants_({ type: e.type, zone: e.zone, faction: e.faction, places: e.places, cap: Number(e.places) || 0 }, ctx.inscriptions
       .filter((i) => i.evenement_id === e.id && (ctx.persoParId[i.perso_id] || i.joueur_manuel))
       .map((i) => {
@@ -712,9 +926,11 @@ function vueEvenement_(e, ctx) {
           status: i.statut,
           comment: i.commentaire || '',
           group: Number(i.groupe) || 0,
+          ilvl: Number(i.ilvl) || 0,
           bench: false,
           ordre: (i.inscrit_le || i.maj_le || '') + i.id,
         };
+        if (ctx.gestion && peutGerer_(moi, e)) s.pointage = i.pointage || '';
         if (ctx.gestion) {
           s.compte = m ? (m.via === 'lien' ? 'Inscrit via le lien' : 'Ajouté par ' + (ctx.nomCompte[m.ajoute_par] || '?')) : ctx.nomCompte[i.compte_id] || '?';
           s.compteId = i.compte_id;
@@ -753,7 +969,7 @@ function parametresSite_() {
 }
 
 function persoPublic_(p) {
-  return { id: p.id, name: p.nom, realm: p.royaume || '', faction: p.faction, race: race_(p.race), cls: p.classe, spec: p.spe };
+  return { id: p.id, name: p.nom, realm: p.royaume || '', faction: p.faction, race: race_(p.race), cls: p.classe, spec: p.spe, main: p.principal === '1' };
 }
 
 // ───────────────────────── Règles métier ─────────────────────────
@@ -805,6 +1021,7 @@ function lireJoueurManuel_(req, ev) {
     role: ROLES_JEU.includes(j.role) ? j.role : fail_('Rôle invalide.'),
     statut: STATUTS.includes(req.statut) ? req.statut : 'confirmed',
     commentaire: String(req.commentaire || '').trim().slice(0, 140),
+    ilvl: lireIlvl_(req.ilvl, null),
   };
   if (ev.type === 'pvp' && d.role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
   if (ev.faction && joueur.faction !== ev.faction) fail_('Cet événement est réservé à la faction ' + ev.faction + '.');
@@ -819,7 +1036,7 @@ function ecrireManuel_(ev, existante, d) {
   if (doublon) fail_(d.joueur.nom + (d.joueur.royaume ? '-' + d.joueur.royaume : '') + ' est déjà inscrit à cet événement.');
   let inscritLe = maintenant_();
   if (existante && existante.statut !== 'absent' && lireManuel_(existante).faction === d.joueur.faction) inscritLe = existante.inscrit_le;
-  const ligne = {
+  const ligne = Object.assign({}, existante || {}, {
     id: existante ? existante.id : newId_('i_'),
     evenement_id: ev.id,
     compte_id: '',
@@ -832,10 +1049,80 @@ function ecrireManuel_(ev, existante, d) {
     commentaire: d.commentaire,
     groupe: existante ? existante.groupe : '',
     joueur_manuel: JSON.stringify(d.joueur),
-  };
+    cree_le: existante ? existante.cree_le || existante.inscrit_le || '' : maintenant_(),
+    ilvl: d.ilvl,
+  });
   if (existante) update_('Inscriptions', existante._row, ligne);
   else insert_('Inscriptions', ligne);
+  JOURNAL.inscription_id = ligne.id;
+  JOURNAL.evenement_id = ev.id;
+  JOURNAL.details.nouvelle = !existante;
   return ligne;
+}
+
+function lireIlvl_(v, existante) {
+  if (v === undefined || v === null || v === '') return existante ? existante.ilvl || '' : '';
+  const n = Math.round(Number(v));
+  if (!(n >= 0 && n <= 2000)) fail_('Niveau d\'objet (ilvl) invalide.');
+  return n ? String(n) : '';
+}
+
+// Toutes les données utiles aux statistiques (réservé administrateur / modérateurs)
+function statistiques_(moi) {
+  const persos = rows_('Personnages');
+  const persoParId = {};
+  persos.forEach((p) => { persoParId[p.id] = p; });
+  const comptes = rows_('Comptes');
+  const nomCompte = {};
+  comptes.forEach((c) => { nomCompte[c.id] = c.nom; });
+  const inscriptions = rows_('Inscriptions');
+  const insParId = {};
+  inscriptions.forEach((i) => { insParId[i.id] = i; });
+  const ctx = { moi: moi, gestion: true, persoParId: persoParId, inscriptions: inscriptions, nomCompte: nomCompte, mesLien: {} };
+  const events = rows_('Evenements').map((e) => {
+    const v = vueEvenement_(e, ctx);
+    v.creeLe = e.cree_le || '';
+    v.creePar = e.cree_par || '';
+    v.statut = e.statut || '';
+    v.finReelle = e.fin_reelle || '';
+    v.signups.forEach((x) => {
+      const i = insParId[x.id] || {};
+      x.creeLe = i.cree_le || i.inscrit_le || i.maj_le || '';
+      x.inscritLe = i.inscrit_le || '';
+      x.pointage = i.pointage || '';
+      x.ilvl = Number(i.ilvl) || 0;
+      x.persoId = i.perso_id || '';
+      x.principal = !!(persoParId[i.perso_id] && persoParId[i.perso_id].principal === '1');
+    });
+    return v;
+  });
+  // fréquentation : agrégée côté serveur (90 derniers jours)
+  const limite = Utilities.formatDate(new Date(Date.now() - 90 * 864e5), 'Europe/Paris', 'yyyy-MM-dd');
+  const visites = rows_('Visites').filter((v) => String(v.quand).slice(0, 10) >= limite)
+    .map((v) => [String(v.quand).slice(0, 16), v.sid, v.page, v.appareil === 'mobile' ? 1 : 0, v.compte_id ? 1 : 0]);
+  const props = PropertiesService.getScriptProperties().getProperties();
+  const tech = Object.keys(props).filter((k) => k.indexOf('tech_') === 0).sort().slice(-60)
+    .map((k) => Object.assign({ jour: k.slice(5) }, JSON.parse(props[k])));
+  const tailles = Object.keys(TABLES).map((t) => {
+    const sh = table_(t);
+    return { table: t, lignes: Math.max(0, sh.getLastRow() - 1), colonnes: TABLES[t].length, cellules: sh.getMaxRows() * sh.getMaxColumns() };
+  });
+  const eff = rows_('Parametres').find((x) => x.cle === 'effectif');
+  return {
+    stats: {
+      genere: maintenant_(),
+      events: events,
+      comptes: comptes.map((c) => ({ id: c.id, nom: c.nom, role: c.role, creeLe: c.cree_le })),
+      persos: persos.map((p) => ({ id: p.id, compteId: p.compte_id, nom: p.nom, cls: p.classe, spec: p.spe, faction: p.faction, race: race_(p.race),
+        realm: p.royaume || '', principal: p.principal === '1', creeLe: p.cree_le })),
+      journal: rows_('Journal').slice(-6000).map((j) => ({ quand: j.quand, sid: j.sid, compteId: j.compte_id, acteur: j.acteur, action: j.action,
+        evId: j.evenement_id, insId: j.inscription_id, d: (function () { try { return JSON.parse(j.details || '{}'); } catch (e) { return {}; } })() })),
+      visites: visites,
+      tech: tech,
+      tailles: tailles,
+      effectif: eff ? Number(eff.valeur) || 0 : 0,
+    },
+  };
 }
 
 function jetonLien_() {
@@ -895,7 +1182,13 @@ function creerOuMajPerso_(moi, d) {
     classe: texte_(d.cls, 'Classe', 1, 40),
     spe: texte_(d.spec, 'Spécialisation', 1, 40),
   };
+  if (d.main !== undefined) perso.principal = d.main ? '1' : '';
   const persos = rows_('Personnages');
+  // un seul personnage principal par compte
+  if (perso.principal === '1') {
+    persos.filter((p) => p.compte_id === moi.id && p.principal === '1' && p.id !== d.id)
+      .forEach((p) => update_('Personnages', p._row, Object.assign({}, p, { principal: '' })));
+  }
   const doublon = persos.find((p) => p.compte_id === moi.id && p.nom.toLowerCase() === perso.nom.toLowerCase() && p.id !== d.id);
   if (doublon) fail_('Tu as déjà un personnage nommé « ' + doublon.nom + ' ».');
   if (d.id) {

@@ -18,16 +18,30 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 } /*EDITMODE-END*/;
 
 const LS_TOKEN = "wow_session_v1";
-const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer", "stats"], moderateur: ["member", "organizer", "stats", "admin"], admin: ["member", "organizer", "stats", "admin"] };
+const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer"], moderateur: ["member", "organizer", "stats", "admin"], admin: ["member", "organizer", "stats", "admin"] };
 
 function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
 function setToken(t) {try {t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN);} catch (e) {}}
+
+// Identifiant de session (onglet) : sert au compteur de visites et au journal
+function getSid() {
+  try {
+    let s = sessionStorage.getItem("wow_sid");
+    if (!s) {s = Math.random().toString(36).slice(2) + Date.now().toString(36);sessionStorage.setItem("wow_sid", s);}
+    return s;
+  } catch (e) {return "";}
+}
+function trackView(page) {
+  const mobile = window.matchMedia && window.matchMedia("(max-width: 760px), (pointer: coarse)").matches;
+  api("visite", { page, appareil: mobile ? "mobile" : "ordinateur" }).catch(() => {});
+}
+window.trackView = trackView;
 
 async function api(action, payload = {}) {
   if (!window.API_URL || window.API_URL.indexOf("http") !== 0) throw new Error("Le site n'est pas encore relié à la base de données (config.js).");
   let res;
   try {
-    res = await fetch(window.API_URL, { method: "POST", body: JSON.stringify({ action, jeton: getToken(), ...payload }) });
+    res = await fetch(window.API_URL, { method: "POST", body: JSON.stringify({ action, jeton: getToken(), sid: getSid(), ...payload }) });
   } catch (e) {
     throw new Error("Impossible de joindre le serveur. Vérifie ta connexion et réessaie.");
   }
@@ -91,6 +105,7 @@ function App() {
 
   const allowed = ALLOWED_VIEWS[me ? me.role : "membre"] || ["member"];
   uE(() => {if (!allowed.includes(view)) setView("member");}, [me && me.role]);
+  uE(() => {if (me) trackView(view);}, [view, !!me]);
 
   const upcoming = uM(() => [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events]);
 
@@ -156,8 +171,10 @@ function App() {
     move: (inscriptionId, groupe) => act("placerGroupe", { inscriptionId, groupe }).catch((e) => setLoadErr(e.message)),
     reset: (evenementId) => act("reinitialiserGroupes", { evenementId }).catch((e) => setLoadErr(e.message)),
     saveManual: (evenementId, v) => act("ajouterJoueurManuel", { evenementId, inscriptionId: v.id, statut: v.status, commentaire: v.comment,
+      ilvl: v.ilvl === "" || v.ilvl == null ? "" : Number(v.ilvl),
       joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role } }),
     removeManual: (inscriptionId) => act("modifierInscription", { inscriptionId, retirer: true }),
+    point: (evenementId, payload) => act("pointer", { evenementId, ...payload }),
     genLink: (evenementId, desactiver) => act("genererLien", { evenementId, desactiver: !!desactiver }),
     status: (inscriptionId, statut) => act("modifierInscription", { inscriptionId, statut }).catch((e) => setLoadErr(e.message)),
   };
@@ -217,12 +234,12 @@ function App() {
 
       view === "organizer" && allowed.includes("organizer") ?
       <main className="organizer-main">
-          <window.OrganizerPanel events={events} busy={busy} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} onOpen={openEvent} />
+          <window.OrganizerPanel events={events} busy={busy} onCreate={createEvent} onUpdate={updateEvent} onDelete={deleteEvent} onOpen={openEvent} onCancel={(id, annule) => act("annulerEvenement", { evenementId: id, annule })} />
         </main> :
 
       view === "stats" && allowed.includes("stats") ?
       <main className="organizer-main">
-          <window.StatsPanel events={events} comptes={comptes} />
+          <window.StaffStats api={api} events={events} comptes={comptes} />
         </main> :
 
       view === "admin" && allowed.includes("admin") ?
@@ -291,7 +308,7 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
           <span className="dh-date">{window.fmtLong(event.date)} · {window.fmtHours(event)}</span>
           {event.organizer && <span className="dh-org">organisé par <strong>{event.organizer}</strong></span>}
         </div>
-        <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}</h1>
+        <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}{event.cancelled && <span className="cancel-badge big">Annulé</span>}</h1>
         <div className="dh-meta">
           {event.zone && event.zone !== event.title && !event.title.startsWith(event.zone) && <span className="dh-badge">{event.zone}</span>}
           {event.difficulty && !event.title.includes(event.difficulty) && <span className="dh-badge">{event.difficulty}</span>}
@@ -308,9 +325,11 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Roster</h2>
           <window.RosterView event={event} canManage={!!event.canEdit} groupActions={groupActions} />
           {event.canEdit && groupActions && <window.ManualPlayers event={event} actions={groupActions} />}
+          {event.canEdit && groupActions && <window.PointagePanel event={event} actions={groupActions} />}
         </div>
         <div className="detail-signup">
-          {signupPanel || <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />}
+          {event.cancelled ? <div className="org-empty cancel-note">Cet événement est annulé : les inscriptions sont fermées.</div> :
+          signupPanel || <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />}
         </div>
       </div>
     </div>);
