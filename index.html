@@ -446,6 +446,26 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 .invite-current .reset-code{font-size:22px;}
 
 .field-row.three{grid-template-columns:1.5fr 1fr 1fr;}
+/* ---------- lien unique / page publique ---------- */
+.link-on{border-color:var(--gold);color:var(--gold);}
+.link-box{display:flex;gap:8px;margin:12px 0;}
+.link-box .inp{flex:1;font-size:13px;}
+.link-copy{width:auto;padding:0 18px;}
+.form-err.inline{display:inline-block;margin:0;}
+.public-main{max-width:720px;margin:28px auto 40px;padding:0 16px;}
+.public-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px;}
+.pub-head{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--border);}
+.pub-head .dh-title{margin:0;}
+.pub-facts{display:flex;flex-wrap:wrap;gap:6px;}
+.pub-facts span{font-size:12.5px;color:var(--muted);border:1px solid var(--border2);border-radius:999px;padding:3px 10px;}
+.pub-desc{color:var(--muted);font-size:14px;white-space:pre-wrap;margin:4px 0 0;}
+.pub-mine{display:flex;flex-direction:column;gap:10px;}
+.pub-mine-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}
+.pub-mine-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;}
+.pub-status{font-weight:600;font-size:13px;}
+.public-page .muted{color:var(--muted);font-size:13px;}
+.pub-foot{text-align:center;color:var(--muted);font-size:13px;margin-top:18px;}
+.pub-foot a{color:var(--gold);}
 /* ---------- présences (incertains / absents) ---------- */
 .status-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:14px;}
 .status-group .pvp-group-title{color:var(--muted);}
@@ -496,14 +516,15 @@ button:disabled{opacity:.55;cursor:not-allowed;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=15"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=15"></script>
-<script type="text/babel" src="data.jsx?v=15"></script>
-<script type="text/babel" src="components.jsx?v=15"></script>
-<script type="text/babel" src="accounts.jsx?v=15"></script>
-<script type="text/babel" src="admin.jsx?v=15"></script>
-<script type="text/babel" src="stats.jsx?v=15"></script>
-<script type="text/babel" src="organizer.jsx?v=15"></script>
-<script type="text/babel" src="app.jsx?v=15"></script>
+<script src="config.js?v=16"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=16"></script>
+<script type="text/babel" src="data.jsx?v=16"></script>
+<script type="text/babel" src="components.jsx?v=16"></script>
+<script type="text/babel" src="accounts.jsx?v=16"></script>
+<script type="text/babel" src="admin.jsx?v=16"></script>
+<script type="text/babel" src="stats.jsx?v=16"></script>
+<script type="text/babel" src="organizer.jsx?v=16"></script>
+<script type="text/babel" src="public.jsx?v=16"></script>
+<script type="text/babel" src="app.jsx?v=16"></script>
 </body>
 </html>

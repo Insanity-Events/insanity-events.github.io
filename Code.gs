@@ -21,7 +21,7 @@ const TABLES = {
   Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin', 'lien'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe', 'joueur_manuel'],
   Parametres: ['cle', 'valeur'],
   Categories: ['id', 'type', 'groupe', 'nom', 'mode', 'par_faction', 'taille', 'ordre', 'actif'],
@@ -352,50 +352,67 @@ const ACTIONS = {
     const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
     if (!ev) fail_('Événement introuvable.');
     exigeGestion_(moi, ev);
-    const j = req.joueur || {};
-    const joueur = {
-      nom: texte_(j.name, 'Nom du personnage', 2, 24),
-      royaume: String(j.realm || '').trim().slice(0, 40),
-      faction: FACTIONS.includes(j.faction) ? j.faction : fail_('Faction invalide.'),
-      classe: texte_(j.cls, 'Classe', 1, 40),
-      ajoute_par: moi.id,
-    };
-    const spe = texte_(j.spec, 'Spécialisation', 1, 40);
-    const role = ROLES_JEU.includes(j.role) ? j.role : fail_('Rôle invalide.');
-    const statut = STATUTS.includes(req.statut) ? req.statut : 'confirmed';
-    const commentaire = String(req.commentaire || '').trim().slice(0, 140);
-    if (ev.type === 'pvp' && role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
-    if (ev.faction && joueur.faction !== ev.faction) fail_('Cet événement est réservé à la faction ' + ev.faction + '.');
-
-    const toutes = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id);
+    const d = lireJoueurManuel_(req, ev);
     let existante = null;
     if (req.inscriptionId) {
-      existante = toutes.find((i) => i.id === req.inscriptionId && i.joueur_manuel);
+      existante = rows_('Inscriptions').find((i) => i.id === req.inscriptionId && i.evenement_id === ev.id && i.joueur_manuel);
       if (!existante) fail_('Inscription introuvable.');
     }
-    const cle = (x) => (x.nom + '-' + x.royaume).toLowerCase();
-    const doublon = toutes.some((i) => i.joueur_manuel && (!existante || i.id !== existante.id) && cle(lireManuel_(i)) === cle(joueur));
-    if (doublon) fail_(joueur.nom + ' est déjà ajouté à cet événement.');
-
-    let inscritLe = maintenant_();
-    if (existante && existante.statut !== 'absent' && lireManuel_(existante).faction === joueur.faction) inscritLe = existante.inscrit_le;
-    const ligne = {
-      id: existante ? existante.id : newId_('i_'),
-      evenement_id: ev.id,
-      compte_id: '',
-      perso_id: '',
-      spe: spe,
-      role: role,
-      statut: statut,
-      maj_le: maintenant_(),
-      inscrit_le: inscritLe,
-      commentaire: commentaire,
-      groupe: existante ? existante.groupe : '',
-      joueur_manuel: JSON.stringify(joueur),
-    };
-    if (existante) update_('Inscriptions', existante._row, ligne);
-    else insert_('Inscriptions', ligne);
+    // une inscription faite via le lien garde son origine et sa clé de modification
+    const avant = existante ? lireManuel_(existante) : null;
+    d.joueur.ajoute_par = avant ? avant.ajoute_par : moi.id;
+    if (avant && avant.via) { d.joueur.via = avant.via; d.joueur.cle = avant.cle; }
+    ecrireManuel_(ev, existante, d);
     return etat_(moi);
+  },
+
+  // ---- Lien unique d'inscription (sans compte) ----
+  genererLien(req) {
+    const moi = exigeRole_(req, ROLES_ORGA);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
+    update_('Evenements', ev._row, Object.assign({}, ev, { lien: req.desactiver ? '' : jetonLien_() }));
+    return etat_(moi);
+  },
+
+  evenementParLien(req) {
+    const ev = evenementDuLien_(req.lien);
+    const res = { site: parametresSite_(), event: evenementPublic_(ev) };
+    // le navigateur envoie les inscriptions qu'il a mémorisées ({id, cle}) ; on garde celle de cet événement
+    const mes = Array.isArray(req.mes) ? req.mes.slice(0, 30) : [];
+    for (let k = 0; k < mes.length; k++) {
+      const mien = mes[k] && inscriptionParCle_(ev, mes[k].id, mes[k].cle);
+      if (mien) { res.inscription = inscriptionLienPublique_(mien); break; }
+    }
+    return res;
+  },
+
+  inscrireParLien(req) {
+    const ev = evenementDuLien_(req.lien);
+    if (ev.date < aujourdhui_()) fail_('Cet événement est terminé.');
+    const d = lireJoueurManuel_(req, ev);
+    let existante = null;
+    if (req.inscriptionId) {
+      existante = inscriptionParCle_(ev, req.inscriptionId, req.cle);
+      if (!existante) fail_('Ton inscription est introuvable : elle a peut-être été retirée par l\'organisateur.');
+    } else {
+      const parLien = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id && i.joueur_manuel && lireManuel_(i).via === 'lien');
+      if (parLien.length >= 80) fail_('Le nombre maximum d\'inscriptions par lien est atteint pour cet événement.');
+    }
+    const avant = existante ? lireManuel_(existante) : null;
+    d.joueur.ajoute_par = '';
+    d.joueur.via = 'lien';
+    d.joueur.cle = avant ? avant.cle : jetonLien_();
+    const ligne = ecrireManuel_(ev, existante, d);
+    return { event: evenementPublic_(ev), inscription: Object.assign(inscriptionLienPublique_(ligne), { cle: d.joueur.cle }) };
+  },
+
+  desinscrireParLien(req) {
+    const ev = evenementDuLien_(req.lien);
+    const mien = inscriptionParCle_(ev, req.inscriptionId, req.cle);
+    if (mien) remove_('Inscriptions', [mien]);
+    return { event: evenementPublic_(ev) };
   },
 
   desinscrire(req) {
@@ -637,6 +654,7 @@ function etat_(moi) {
     title: e.titre,
     organizer: nomCompte[e.cree_par] || '',
     canEdit: peutGerer_(moi, e),
+    link: peutGerer_(moi, e) ? e.lien || '' : '',
     type: e.type,
     date: e.date,
     time: e.heure,
@@ -656,10 +674,11 @@ function etat_(moi) {
           id: i.id,
           mine: !!moi && !m && i.compte_id === moi.id,
           manual: !!m,
+          viaLink: !!m && m.via === 'lien',
           charId: p.id,
           pseudo: p.nom,
           cls: p.classe,
-          race: p.race,
+          race: race_(p.race),
           faction: p.faction,
           realm: p.royaume || '',
           spec: i.spe,
@@ -671,7 +690,7 @@ function etat_(moi) {
           ordre: (i.inscrit_le || i.maj_le || '') + i.id,
         };
         if (gestion) {
-          s.compte = m ? 'Ajouté par ' + (nomCompte[m.ajoute_par] || '?') : nomCompte[i.compte_id] || '?';
+          s.compte = m ? (m.via === 'lien' ? 'Inscrit via le lien' : 'Ajouté par ' + (nomCompte[m.ajoute_par] || '?')) : nomCompte[i.compte_id] || '?';
           s.compteId = i.compte_id;
           s.majLe = i.maj_le;
         }
@@ -733,7 +752,7 @@ function parametresSite_() {
 }
 
 function persoPublic_(p) {
-  return { id: p.id, name: p.nom, realm: p.royaume || '', faction: p.faction, race: p.race, cls: p.classe, spec: p.spe };
+  return { id: p.id, name: p.nom, realm: p.royaume || '', faction: p.faction, race: race_(p.race), cls: p.classe, spec: p.spe };
 }
 
 // ───────────────────────── Règles métier ─────────────────────────
@@ -769,6 +788,96 @@ function nouvelleSession_(compteId) {
   const jeton = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
   insert_('Sessions', { jeton: jeton, compte_id: compteId, cree_le: maintenant_() });
   return jeton;
+}
+
+function lireJoueurManuel_(req, ev) {
+  const j = req.joueur || {};
+  const joueur = {
+    nom: texte_(j.name, 'Nom du personnage', 2, 24),
+    royaume: String(j.realm || '').trim().slice(0, 40),
+    faction: FACTIONS.includes(j.faction) ? j.faction : fail_('Faction invalide.'),
+    classe: texte_(j.cls, 'Classe', 1, 40),
+  };
+  const d = {
+    joueur: joueur,
+    spe: texte_(j.spec, 'Spécialisation', 1, 40),
+    role: ROLES_JEU.includes(j.role) ? j.role : fail_('Rôle invalide.'),
+    statut: STATUTS.includes(req.statut) ? req.statut : 'confirmed',
+    commentaire: String(req.commentaire || '').trim().slice(0, 140),
+  };
+  if (ev.type === 'pvp' && d.role === 'tank') fail_('Pas de tank en JcJ : choisis une spécialisation soigneur ou DPS.');
+  if (ev.faction && joueur.faction !== ev.faction) fail_('Cet événement est réservé à la faction ' + ev.faction + '.');
+  return d;
+}
+
+// Crée ou met à jour la ligne d'un joueur sans compte ; refuse un doublon nom + royaume.
+function ecrireManuel_(ev, existante, d) {
+  const toutes = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id);
+  const cle = (x) => (x.nom + '-' + x.royaume).toLowerCase();
+  const doublon = toutes.some((i) => i.joueur_manuel && (!existante || i.id !== existante.id) && cle(lireManuel_(i)) === cle(d.joueur));
+  if (doublon) fail_(d.joueur.nom + (d.joueur.royaume ? '-' + d.joueur.royaume : '') + ' est déjà inscrit à cet événement.');
+  let inscritLe = maintenant_();
+  if (existante && existante.statut !== 'absent' && lireManuel_(existante).faction === d.joueur.faction) inscritLe = existante.inscrit_le;
+  const ligne = {
+    id: existante ? existante.id : newId_('i_'),
+    evenement_id: ev.id,
+    compte_id: '',
+    perso_id: '',
+    spe: d.spe,
+    role: d.role,
+    statut: d.statut,
+    maj_le: maintenant_(),
+    inscrit_le: inscritLe,
+    commentaire: d.commentaire,
+    groupe: existante ? existante.groupe : '',
+    joueur_manuel: JSON.stringify(d.joueur),
+  };
+  if (existante) update_('Inscriptions', existante._row, ligne);
+  else insert_('Inscriptions', ligne);
+  return ligne;
+}
+
+function jetonLien_() {
+  return Utilities.getUuid().replace(/-/g, '').slice(0, 20);
+}
+
+function evenementDuLien_(lien) {
+  const l = String(lien || '');
+  const ev = l.length >= 16 && rows_('Evenements').find((e) => e.lien && e.lien === l);
+  if (!ev) fail_('Ce lien d\'inscription n\'est pas valide ou a été désactivé par l\'organisateur.');
+  return ev;
+}
+
+function inscriptionParCle_(ev, id, cle) {
+  if (!id || !cle) return null;
+  return rows_('Inscriptions').find((i) => i.id === id && i.evenement_id === ev.id && i.joueur_manuel &&
+    lireManuel_(i).via === 'lien' && lireManuel_(i).cle === String(cle)) || null;
+}
+
+function inscriptionLienPublique_(i) {
+  const m = lireManuel_(i);
+  return { id: i.id, name: m.nom, realm: m.royaume, faction: m.faction, cls: m.classe, spec: i.spe, role: i.role, status: i.statut, comment: i.commentaire || '' };
+}
+
+// Ce que voit une personne sans compte : l'événement du lien et le nombre d'inscrits, rien d'autre.
+function evenementPublic_(ev) {
+  const insc = rows_('Inscriptions').filter((i) => i.evenement_id === ev.id && i.statut !== 'absent');
+  const zone = ev.type === 'pvp' ? zonesJcj_()[ev.zone] : null;
+  return {
+    title: ev.titre, type: ev.type, date: ev.date, time: ev.heure, endTime: ev.heure_fin || '',
+    zone: ev.zone || '', difficulty: ev.difficulte || '', faction: ev.faction || '',
+    cap: Number(ev.places) || 0, ilvl: Number(ev.ilvl) || 0, description: ev.description || '',
+    count: insc.length, pvpMode: zone ? zone.mode : '', past: ev.date < aujourdhui_(),
+  };
+}
+
+function aujourdhui_() {
+  return Utilities.formatDate(new Date(), 'Europe/Paris', 'yyyy-MM-dd');
+}
+
+// « Kul Tiran » a été renommé « Kultirassien ».
+function race_(r) {
+  return r === 'Kul Tiran' ? 'Kultirassien' : r;
 }
 
 function lireManuel_(i) {

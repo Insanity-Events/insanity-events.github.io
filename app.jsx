@@ -158,6 +158,7 @@ function App() {
     saveManual: (evenementId, v) => act("ajouterJoueurManuel", { evenementId, inscriptionId: v.id, statut: v.status, commentaire: v.comment,
       joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role } }),
     removeManual: (inscriptionId) => act("modifierInscription", { inscriptionId, retirer: true }),
+    genLink: (evenementId, desactiver) => act("genererLien", { evenementId, desactiver: !!desactiver }),
     status: (inscriptionId, statut) => act("modifierInscription", { inscriptionId, statut }).catch((e) => setLoadErr(e.message)),
   };
   const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
@@ -316,4 +317,9 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
 
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+// Un lien « ?inscription=… » ouvre la page d'inscription sans compte à la place du site.
+function Root() {
+  const lien = new URLSearchParams(location.search).get("inscription");
+  return lien ? <window.PublicSignup token={lien} api={api} /> : <App />;
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<Root />);

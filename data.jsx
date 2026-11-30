@@ -123,7 +123,7 @@ const CLASSES = {
 };
 
 const RACES = {
-  Alliance: ["Humain", "Nain", "Elfe de la nuit", "Gnome", "Draeneï", "Worgen", "Nain sombrefer", "Elfe du Vide", "Draeneï sancforge", "Kul Tiran", "Mécagnome"],
+  Alliance: ["Humain", "Nain", "Elfe de la nuit", "Gnome", "Draeneï", "Worgen", "Nain sombrefer", "Elfe du Vide", "Draeneï sancforge", "Kultirassien", "Mécagnome"],
   Horde: ["Orc", "Mort-vivant", "Tauren", "Troll", "Elfe de sang", "Gobelin", "Sacrenuit", "Tauren de Haut-Roc", "Orc Mag'har", "Troll zandalari", "Vulpérin"],
   Neutre: ["Pandaren", "Haranir"],
 };

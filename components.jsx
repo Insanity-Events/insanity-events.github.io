@@ -330,6 +330,7 @@ function PvpRoster({ event, canManage, groupActions }) {
       {canManage && groupActions &&
       <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={event.signups.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
         <ManualAddButton event={event} actions={groupActions} />
+        <LinkButton event={event} actions={groupActions} />
       </GroupToolbar>}
       <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
         {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} />)}
@@ -393,7 +394,9 @@ function RosterMember({ s, dim, rank }) {
       {rank && <span className="rm-rank">{rank}</span>}
       <ClassDot cls={s.cls} />
       <span className="rm-name" style={{ color: c ? c.color : "#ccc" }}>{s.pseudo}</span>
-      {s.manual && <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>}
+      {s.manual && (s.viaLink ?
+      <span className="rm-manual" title="Inscrit via le lien unique (pas de compte sur le site)">🔗</span> :
+      <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>)}
       {s.comment && <span className="rm-comment" title={s.comment}>💬</span>}
       <span className="rm-spec">{s.spec}</span>
     </div>);
@@ -414,6 +417,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
       {canManage && groupActions &&
       <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={list.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
         <ManualAddButton event={event} actions={groupActions} />
+        <LinkButton event={event} actions={groupActions} />
       </GroupToolbar>}
       <div className="dungeon-groups">
         {groups.map((g, i) => {
@@ -459,6 +463,7 @@ function RaidRoster({ event, canManage, groupActions }) {
       {canManage && groupActions &&
       <GroupToolbar edit={edit} setEdit={setEdit} label="Modifier les présences" hint="Change la présence d'un joueur : Présent, Incertain ou Absent.">
         <ManualAddButton event={event} actions={groupActions} />
+        <LinkButton event={event} actions={groupActions} />
       </GroupToolbar>}
       <div className="roster-grid">
         {roles.map((r) => <RosterColumn key={r} role={r} signups={byRole[r]} edit={edit && canManage} onStatus={onStatus} />)}
@@ -691,6 +696,17 @@ function emptyManual(event) {
 }
 
 function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
+  return (
+    <window.Modal title={initial.id ? "Modifier " + initial.name : "Ajouter un joueur manuellement"} onClose={onClose}>
+      <ManualPlayerForm event={event} initial={initial} busy={busy} onCancel={onClose}
+      onSave={async (v) => {await onSave(v);onClose();}}
+      intro="Pour un joueur qui n'a pas de compte sur le site. Il apparaît dans le roster avec le signe ✎ ; toi seul (et les modérateurs) pouvez le modifier ou le retirer."
+      submitLabel={initial.id ? "Enregistrer" : "Ajouter au roster"} />
+    </window.Modal>);
+}
+
+// Formulaire « joueur sans compte » : utilisé par l'organisateur et par la page d'inscription via lien.
+function ManualPlayerForm({ event, initial, busy, onSave, onCancel, intro, submitLabel, commentPlaceholder }) {
   const [v, setV] = useState(initial);
   const [err, setErr] = useState("");
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
@@ -706,13 +722,11 @@ function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
     setErr("");
     try {
       await onSave({ ...v, name: v.name.trim(), realm: (v.realm || "").trim(), role: sp.role });
-      onClose();
     } catch (ex) {setErr(ex.message);}
   }
   return (
-    <window.Modal title={v.id ? "Modifier " + initial.name : "Ajouter un joueur manuellement"} onClose={onClose}>
       <form onSubmit={submit} className="manual-form">
-        <p className="admin-help">Pour un joueur qui n'a pas de compte sur le site. Il apparaît dans le roster avec le signe ✎ ; toi seul (et les modérateurs) pouvez le modifier ou le retirer.</p>
+        {intro && <p className="admin-help">{intro}</p>}
         <div className="field-row">
           <label className="field">
             <span className="field-label">Nom du personnage</span>
@@ -756,15 +770,14 @@ function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
         </div>
         <label className="field">
           <span className="field-label">Commentaire (facultatif)</span>
-          <input className="inp" value={v.comment} onChange={(e) => set({ comment: e.target.value })} maxLength={140} placeholder="Ex : vient via Discord, retard possible" />
+          <input className="inp" value={v.comment} onChange={(e) => set({ comment: e.target.value })} maxLength={140} placeholder={commentPlaceholder || "Ex : vient via Discord, retard possible"} />
         </label>
         {err && <div className="form-err">{err}</div>}
         <div className="modal-actions">
-          <button type="button" className="oi-btn" onClick={onClose}>Annuler</button>
-          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : v.id ? "Enregistrer" : "Ajouter au roster"}</button>
+          {onCancel && <button type="button" className="oi-btn" onClick={onCancel}>Annuler</button>}
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : submitLabel}</button>
         </div>
-      </form>
-    </window.Modal>);
+      </form>);
 }
 
 function ManualAddButton({ event, actions }) {
@@ -775,6 +788,52 @@ function ManualAddButton({ event, actions }) {
       <button type="button" className="oi-btn" onClick={() => setForm(emptyManual(event))}>+ Ajouter un joueur manuellement</button>
       {form && <ManualPlayerModal event={event} initial={form} busy={actions.busy} onClose={() => setForm(null)}
       onSave={(v) => actions.saveManual(event.id, v)} />}
+    </>);
+}
+
+function linkUrl(token) {
+  return location.origin + location.pathname + "?inscription=" + token;
+}
+
+function LinkButton({ event, actions }) {
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  if (!actions || !actions.genLink || !event.canEdit) return null;
+  async function gen(desactiver) {
+    setErr("");setMsg("");
+    try {await actions.genLink(event.id, desactiver);if (!desactiver) setOpen(true);} catch (ex) {setErr(ex.message);}
+  }
+  function copy() {
+    const url = linkUrl(event.link);
+    const done = () => setMsg("Lien copié !");
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, () => setMsg("Sélectionne le lien et copie-le."));else
+    setMsg("Sélectionne le lien et copie-le.");
+  }
+  return (
+    <>
+      {event.link ?
+      <button type="button" className="oi-btn link-on" onClick={() => {setMsg("");setOpen(true);}}>🔗 Lien unique</button> :
+      <button type="button" className="oi-btn" disabled={actions.busy} onClick={() => gen(false)}>Générer un lien unique</button>}
+      {err && <span className="form-err inline">{err}</span>}
+      {open && event.link &&
+      <window.Modal title="Lien d'inscription sans compte" onClose={() => setOpen(false)}>
+          <p className="admin-help">Toute personne qui a ce lien peut s'inscrire à « {event.title} » sans créer de compte. Elle ne voit que cet événement. Les inscrits par lien apparaissent dans le roster avec le signe 🔗 et tu peux les modifier ou les retirer comme les joueurs ajoutés à la main.</p>
+          <div className="link-box">
+            <input className="inp" readOnly value={linkUrl(event.link)} onFocus={(e) => e.target.select()} />
+            <button type="button" className="btn-primary link-copy" onClick={copy}>Copier</button>
+          </div>
+          {msg && <div className="form-ok">{msg}</div>}
+          <div className="modal-actions">
+            <button type="button" className="oi-btn" disabled={actions.busy} onClick={() => {
+            if (confirm("Créer un nouveau lien ? L'ancien ne fonctionnera plus (les inscriptions déjà faites sont conservées).")) gen(false);
+          }}>Nouveau lien</button>
+            <button type="button" className="oi-btn danger" disabled={actions.busy} onClick={() => {
+            if (confirm("Désactiver le lien ? Plus personne ne pourra s'inscrire avec (les inscriptions déjà faites sont conservées).")) {gen(true);setOpen(false);}
+          }}>Désactiver le lien</button>
+          </div>
+        </window.Modal>
+      }
     </>);
 }
 
@@ -811,7 +870,7 @@ function ManualPlayers({ event, actions }) {
 
 Object.assign(window, {
   fmtHours,
-  ManualPlayers, ManualAddButton,
+  ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });
