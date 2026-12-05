@@ -1,6 +1,6 @@
 // accounts.jsx — compte joueur, personnages, administration des rôles
 
-const ROLE_LABELS = { membre: "Membre", organisateur: "Organisateur", moderateur: "Modérateur", admin: "Administrateur" };
+const ROLE_LABELS = { membre: "Membre", moderateur: "Modérateur", admin: "Administrateur" };
 
 function Modal({ title, onClose, children }) {
   React.useEffect(() => {
@@ -287,23 +287,24 @@ function emptyCharacter() {return { name: "", realm: "", faction: "Alliance", ra
 // ---- Fenêtre « Mon compte » : personnages + déconnexion ----
 // ---- Ce que peut faire chaque type de compte ----
 const DROITS = [
-["S'inscrire aux événements, avec un ou plusieurs personnages", "oui", "oui", "oui", "oui"],
-["Voir le roster, les groupes, l'activité d'un événement", "oui", "oui", "oui", "oui"],
-["Consulter un événement terminé", "non", "les siens, 24 h après la fin", "oui", "oui"],
-["Créer des événements", "non", "oui", "oui", "oui"],
-["Modifier, annuler, supprimer un événement", "non", "les siens", "tous", "tous"],
-["Groupes, présences, pointage, ajout manuel, lien unique, journal d'un événement", "non", "ses événements", "tous", "tous"],
-["Voir et changer le code d'invitation", "non", "non", "oui", "oui"],
-["Gérer les inscriptions de tous (Administration)", "non", "non", "oui", "oui"],
-["Événements globaux (encart en haut du site)", "non", "non", "oui", "oui"],
-["Statistiques détaillées", "non", "non", "oui", "oui"],
-["Réinitialiser un mot de passe", "non", "non", "membres et organisateurs", "oui"],
-["Changer les rôles, supprimer des comptes", "non", "non", "non", "oui"],
-["Catégories d'événements, paramètres du site", "non", "non", "non", "oui"],
-["Simuler un autre rôle (lecture seule)", "non", "non", "non", "oui"]];
+["S'inscrire aux événements, avec un ou plusieurs personnages", "oui", "oui", "oui"],
+["Voir le roster, les groupes, l'activité d'un événement", "oui", "oui", "oui"],
+["Organiser des événements", "oui", "oui", "oui"],
+["Modifier, annuler, supprimer un événement", "les siens", "tous", "tous"],
+["Groupes, présences, pointage, ajout manuel, lien unique, journal d'un événement", "ses événements", "tous", "tous"],
+["Consulter un événement terminé", "les siens, 24 h après la fin", "oui", "oui"],
+["Soumettre un problème à l'administrateur", "oui", "oui", "non"],
+["Voir et changer le code d'invitation", "non", "oui", "oui"],
+["Gérer les inscriptions de tous (Administration)", "non", "oui", "oui"],
+["Événements globaux (encart en haut du site)", "non", "oui", "oui"],
+["Statistiques détaillées", "non", "oui", "oui"],
+["Réinitialiser un mot de passe", "non", "membres", "oui"],
+["Changer les rôles, supprimer des comptes", "non", "non", "oui"],
+["Catégories d'événements, paramètres du site, signalements", "non", "non", "oui"],
+["Simuler un autre rôle (lecture seule)", "non", "non", "oui"]];
 
 function RolesTable({ moi }) {
-  const cols = ["membre", "organisateur", "moderateur", "admin"];
+  const cols = ["membre", "moderateur", "admin"];
   return (
     <div className="roles-table-wrap">
       <table className="roles-table">
@@ -413,7 +414,11 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
               <div className="acc-name">{me.nom}</div>
               <div className="acc-role">{ROLE_LABELS[me.role] || me.role}</div>
             </div>
-            <button className="oi-btn" onClick={onLogout}>Se déconnecter</button>
+            <div className="acc-id-actions">
+              <button type="button" className={"oi-btn" + (pwd ? " on" : "")} onClick={() => {setSuppr(null);setPwd(pwd ? null : { ancien: "", nouveau: "", confirm: "" });setPwdMsg("");}}>Changer mon mot de passe</button>
+              {onDeleteSelf && <button type="button" className={"oi-btn danger" + (suppr ? " on" : "")} onClick={() => {setPwd(null);setPwdMsg("");setSuppr(suppr ? null : { mdp: "", ok: false });setSupprErr("");}}>Supprimer mon compte</button>}
+              <button type="button" className="oi-btn" onClick={onLogout}>Se déconnecter</button>
+            </div>
           </div>
           <div className={page ? "acc-cols" : ""}><div className="acc-col">
           <div className="acc-section-head">
@@ -441,12 +446,9 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
           {err && <div className="form-err" style={{ marginTop: 12 }}>{err}</div>}
 
           </div><div className="acc-col">
-          <div className="acc-section-head" style={{ marginTop: 22 }}>
-            <span className="field-label">Mot de passe</span>
-            {!pwd && <button className="oi-btn" onClick={() => {setPwd({ ancien: "", nouveau: "", confirm: "" });setPwdMsg("");}}>Changer mon mot de passe</button>}
-          </div>
           {pwd &&
-        <form onSubmit={savePwd}>
+        <form onSubmit={savePwd} className="acc-panel">
+              <div className="acc-section-head"><span className="field-label">Changer mon mot de passe</span></div>
               <label className="field">
                 <span className="field-label">Mot de passe actuel (ou temporaire)</span>
                 <PasswordInput value={pwd.ancien} onChange={(v) => setPwd({ ...pwd, ancien: v })} autoComplete="current-password" />
@@ -468,10 +470,9 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
         }
           {pwdMsg && <div className={pwdMsg === "Mot de passe modifié." ? "form-ok" : "form-err"} style={{ marginTop: 10 }}>{pwdMsg}</div>}
 
-          {onDeleteSelf && !pwd &&
+          {onDeleteSelf && suppr &&
         <div className="danger-zone">
-              {!suppr ?
-          <button type="button" className="oi-btn danger" onClick={() => {setSuppr({ mdp: "", ok: false });setSupprErr("");}}>Supprimer mon compte</button> :
+              {
           <form onSubmit={supprimer}>
                   <div className="danger-title">Supprimer mon compte — définitif et irréversible</div>
                   <p className="admin-help">Conformément au RGPD, ton compte, tes personnages, toutes tes inscriptions et tout ton historique seront <strong>totalement effacés</strong> de la base de données. Les places que tu occupais seront libérées. Rien ne pourra être récupéré.</p>

@@ -21,7 +21,9 @@ function covers(e, iso) {
 function lastDay(e) {
   return e.endDate && e.endDate > e.date && !(e.endTime && e.endTime < e.time && window.isoDate(new Date(parseISO(e.date).getTime() + 86400000)) === e.endDate) ? e.endDate : e.date;
 }
-function fmtShort(iso) {const d = parseISO(iso);return `${d.getDate()} ${MONTHS_FR[d.getMonth()].slice(0, 4)}.`;}
+// abréviations françaises usuelles des mois
+const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+function fmtShort(iso) {const d = parseISO(iso);return `${d.getDate()} ${MOIS_COURTS[d.getMonth()]}`;}
 function todayISO() {const d = new Date();return window.isoDate(d);}
 
 // roster counts ------------------------------------------------
@@ -1051,7 +1053,7 @@ function EndedNotice({ event }) {
 function fmtGlobal(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return iso;
-  return d.getDate() + " " + MONTHS_FR[d.getMonth()].slice(0, 4) + ". " + iso.slice(11, 16);
+  return d.getDate() + " " + MOIS_COURTS[d.getMonth()] + " " + iso.slice(11, 16);
 }
 function GlobalBanner({ items, onOpen }) {
   const [i, setI] = useState(0);
@@ -1112,8 +1114,101 @@ function ArticleView({ article, onBack, backLabel = "← Retour au planning" }) 
     </article>);
 }
 
+// ---- « S'inscrire à un événement » : liste de tous les événements ouverts aux inscriptions ----
+const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+function EventListing({ events, onOpen, mode, onMode }) {
+  const [type, setType] = useState("tous");
+  const [nonInscrit, setNonInscrit] = useState(false);
+  const ouverts = events.filter((e) => !e.ended && !e.hidden && !e.cancelled).
+  sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const types = Object.keys(window.EVENT_TYPES).filter((k) => ouverts.some((e) => e.type === k));
+  const liste = ouverts.filter((e) => (type === "tous" || e.type === type) && (!nonInscrit || !e.signups.some((s) => s.mine)));
+  const parMois = [];
+  liste.forEach((e) => {
+    const d = parseISO(e.date);
+    const cle = d.getFullYear() + "-" + d.getMonth();
+    let g = parMois.find((x) => x.cle === cle);
+    if (!g) parMois.push(g = { cle, titre: MONTHS_FR[d.getMonth()] + " " + d.getFullYear(), items: [] });
+    g.items.push(e);
+  });
+  return (
+    <div className="listing">
+      <div className="listing-head">
+        <div>
+          <h2 className="panel-title" style={{ margin: 0, fontFamily: "\"Hanken Grotesk\"" }}>Événements ouverts aux inscriptions</h2>
+          <div className="listing-sub">{ouverts.length} événement{ouverts.length > 1 ? "s" : ""} à venir · clique sur un événement pour voir le roster et t'inscrire</div>
+        </div>
+        <ModeSwitch mode={mode} onMode={onMode} />
+      </div>
+      <div className="listing-filters">
+        <div className="seg listing-types">
+          <button type="button" className={"seg-btn" + (type === "tous" ? " on" : "")} onClick={() => setType("tous")}>Tous</button>
+          {types.map((k) => <button key={k} type="button" className={"seg-btn" + (type === k ? " on" : "")} onClick={() => setType(k)}>{window.EVENT_TYPES[k].label}</button>)}
+        </div>
+        <label className="check-line listing-check"><input type="checkbox" checked={nonInscrit} onChange={(e) => setNonInscrit(e.target.checked)} /><span>Seulement ceux où je ne suis pas inscrit</span></label>
+      </div>
+      {liste.length === 0 &&
+      <div className="org-empty listing-empty">{ouverts.length === 0 ? "Aucun événement ouvert aux inscriptions pour le moment." : "Aucun événement ne correspond à ces filtres."}</div>}
+      {parMois.map((g) =>
+      <section key={g.cle} className="listing-month">
+          <h3 className="listing-month-title">{g.titre}</h3>
+          <div className="listing-items">
+            {g.items.map((e) => <ListingRow key={e.id} event={e} onOpen={() => onOpen(e)} />)}
+          </div>
+        </section>
+      )}
+    </div>);
+}
+
+function ModeSwitch({ mode, onMode }) {
+  return (
+    <div className="seg mode-switch" role="group" aria-label="Affichage des événements">
+      <button type="button" className={"seg-btn" + (mode !== "calendrier" ? " on" : "")} onClick={() => onMode("liste")}>Liste</button>
+      <button type="button" className={"seg-btn" + (mode === "calendrier" ? " on" : "")} onClick={() => onMode("calendrier")}>Calendrier</button>
+    </div>);
+}
+
+function ListingRow({ event, onOpen }) {
+  const t = window.EVENT_TYPES[event.type] || { color: "#888" };
+  const { total, bench } = rosterCounts(event);
+  const mine = event.signups.filter((s) => s.mine);
+  const d = parseISO(event.date);
+  const complet = event.cap > 0 && total >= event.cap;
+  const pct = event.cap > 0 ? Math.min(100, Math.round(total / event.cap * 100)) : 0;
+  const details = [event.zone && event.zone !== event.title ? event.zone : "", event.difficulty].filter(Boolean).join(" · ");
+  return (
+    <div className="listing-row" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => {if (e.key === "Enter" || e.key === " ") {e.preventDefault();onOpen();}}}>
+      <div className="er-spine" style={{ background: t.color }}></div>
+      <div className="lr-date">
+        <span className="lr-day">{JOURS_COURTS[d.getDay()]}</span>
+        <span className="lr-num">{d.getDate()}</span>
+        <span className="lr-month">{MOIS_COURTS[d.getMonth()]}</span>
+      </div>
+      <div className="lr-main">
+        <div className="lr-top"><TypeTag type={event.type} small /><span className="er-date">{fmtHours(event)}</span>
+          {event.faction && event.faction !== "both" && event.faction !== "Les deux" && <span className="lr-faction" style={{ color: FACTION_COLORS[event.faction] || "inherit" }}>{event.faction}</span>}
+        </div>
+        <div className="lr-title">{event.title}</div>
+        <div className="lr-meta">{details && <span>{details}</span>}{event.organizer && <span>par {event.organizer}</span>}{event.ilvl > 0 && <span>ilvl {event.ilvl}+</span>}</div>
+      </div>
+      <div className="lr-places">
+        <span className="lr-count">{total}{event.cap ? " / " + event.cap : ""}<span className="lr-count-label"> inscrit{total > 1 ? "s" : ""}</span></span>
+        {event.cap > 0 && <span className="lr-bar"><span style={{ width: pct + "%", background: complet ? "var(--bad)" : t.color }}></span></span>}
+        {bench > 0 && <span className="lr-bench">+{bench} remplaçant{bench > 1 ? "s" : ""}</span>}
+      </div>
+      <div className="lr-action">
+        {mine.length ?
+        <span className="lr-status" title={mine.map((s) => s.pseudo + " : " + (window.STATUSES[s.status] ? window.STATUSES[s.status].label : s.status)).join("\n")}>
+            ✔ Inscrit{mine.length > 1 ? " (" + mine.length + ")" : ""}
+            <span className="lr-status-sub">{mine.map((s) => s.bench ? "remplaçant" : window.STATUSES[s.status] ? window.STATUSES[s.status].label : s.status).join(", ")}</span>
+          </span> :
+        <span className="btn-primary lr-cta">{complet ? "Liste d'attente" : "S'inscrire"}</span>}
+      </div>
+    </div>);
+}
+
 Object.assign(window, {
-  GlobalBanner, fmtGlobal, ArticleView,
+  GlobalBanner, fmtGlobal, ArticleView, EventListing, ModeSwitch,
   fmtHours, eventGroups, covers, lastDay, JournalButton, ActivityFeed, EndedNotice,
   ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,

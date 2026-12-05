@@ -90,7 +90,7 @@ function AdminDashboard({ events, comptes, goTo, onOpenEvent }) {
   return (
     <div className="dash">
       <div className="stat-grid dash-tiles">
-        <StatTile label="Comptes" value={comptes.length} sub={staff + " organisateur" + (staff > 1 ? "s" : "") + " ou admin"} onClick={() => goTo("comptes")} />
+        <StatTile label="Comptes" value={comptes.length} sub={staff + " modérateur" + (staff > 1 ? "s" : "") + " ou admin"} onClick={() => goTo("comptes")} />
         <StatTile label="Personnages" value={persos} sub={comptes.length ? (persos / comptes.length).toFixed(1).replace(".", ",") + " par compte" : "—"} />
         <StatTile label="Événements à venir" value={upcoming.length} sub={past.length + " passé" + (past.length > 1 ? "s" : "")} />
         <StatTile label="Inscriptions à venir" value={upcomingSignups} sub="hors absents" onClick={() => goTo("inscriptions")} />
@@ -187,7 +187,7 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
         <summary>Ce que peut faire chaque type de compte</summary>
         <window.RolesTable />
       </details>
-      {!isAdmin && <p className="admin-help">En tant que modérateur, tu peux réinitialiser le mot de passe des membres et des organisateurs. Les rôles et la suppression des comptes sont réservés à l'administrateur.</p>}
+      {!isAdmin && <p className="admin-help">En tant que modérateur, tu peux réinitialiser le mot de passe des membres. Les rôles et la suppression des comptes sont réservés à l'administrateur.</p>}
       {reset &&
       <div className="reset-box">
           <div>Mot de passe temporaire pour <strong>{reset.nom}</strong> : <code className="reset-code">{reset.mdp}</code></div>
@@ -514,8 +514,7 @@ function AdminSignalements({ signalements, busy, onTreatReport }) {
 
 // ---------- Simulation de rôle (administrateur) ----------
 const SIMULATIONS = [
-["membre", "Membre", "Voit le planning, s'inscrit avec ses personnages. Pas d'onglet Organisateur ni d'administration."],
-["organisateur", "Organisateur", "Peut en plus créer des événements et gérer les siens (groupes, journal, lien unique…)."],
+["membre", "Membre", "S'inscrit aux événements et organise les siens (groupes, journal, lien unique…). Pas d'administration ni de statistiques."],
 ["moderateur", "Modérateur", "Gère tous les événements, les comptes non staff, les événements globaux et voit les statistiques."]];
 
 function AdminSimulation({ onSimulate }) {
@@ -524,7 +523,7 @@ function AdminSimulation({ onSimulate }) {
     <div className="settings">
       <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Simuler un rôle</h2>
       <p className="admin-help">Affiche le site exactement comme le verrait un compte de ce rôle (menus, boutons, événements visibles). La simulation est <strong>en lecture seule</strong> : aucune modification n'est possible tant qu'elle est active. Elle s'arrête avec « Quitter la simulation » ou en fermant l'onglet.</p>
-      <p className="admin-help">Les données affichées restent celles de ton compte (tes personnages, tes inscriptions) : en Organisateur, tu gères donc les événements que tu as créés.</p>
+      <p className="admin-help">Les données affichées restent celles de ton compte (tes personnages, tes inscriptions) : en Membre, tu gères donc les événements que tu as créés.</p>
       {err && <div className="form-err">{err}</div>}
       <div className="simu-cards">
         {SIMULATIONS.map(([k, l, d]) =>
@@ -574,7 +573,7 @@ function AdminCategories({ busy, categoryActions }) {
   return (
     <div className="settings cat-admin">
       <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Catégories d'événements</h2>
-      <p className="admin-help">Ces listes alimentent les menus déroulants de l'onglet Organisateur. Renommer un élément met à jour les événements existants ; un élément masqué n'est plus proposé mais les anciens événements gardent leurs règles.</p>
+      <p className="admin-help">Ces listes alimentent les menus déroulants de la page « Organiser un événement ». Renommer un élément met à jour les événements existants ; un élément masqué n'est plus proposé mais les anciens événements gardent leurs règles.</p>
       <div className="seg" style={{ marginBottom: 16 }}>
         {CAT_TYPES.map(([k, l]) => <button type="button" key={k} className={"seg-btn" + (type === k ? " on" : "")} onClick={() => {setType(k);setForm(null);setErr("");setMsg("");}}>{l}</button>)}
       </div>

@@ -7,9 +7,10 @@
  *   Comptes, Sessions, Personnages, Evenements, Inscriptions, Parametres
  *
  * Rôles possibles (colonne "role" de l'onglet Comptes) — rôle par défaut : membre
- *   membre       → Espace membre uniquement
- *   organisateur → Espace membre + Organisateur
- *   admin        → tout, + onglet Administration
+ *   membre       → s'inscrire aux événements et organiser les siens
+ *   moderateur   → gère tous les événements, les comptes non staff, les statistiques
+ *   admin        → tout, + rôles, catégories, paramètres
+ * (L'ancien rôle « organisateur » a été fusionné dans « membre » : il est converti à la lecture.)
  * Le tout premier compte créé devient automatiquement admin.
  *
  * Déploiement : Déployer → Nouveau déploiement → Application Web
@@ -39,8 +40,8 @@ const PARAMETRES_DEFAUT = {
   sous_titre: 'Planning des événements de la communauté',
 };
 
-const ROLES_COMPTE = ['membre', 'organisateur', 'moderateur', 'admin'];
-const ROLES_ORGA = ['organisateur', 'moderateur', 'admin'];   // peuvent créer des événements
+const ROLES_COMPTE = ['membre', 'moderateur', 'admin'];
+const ROLES_ORGA = ['membre', 'moderateur', 'admin'];   // peuvent créer des événements (tout le monde)
 const ROLES_STAFF = ['moderateur', 'admin'];                  // gèrent tous les événements et le code d'invitation
 const TYPES_EVENEMENT = ['raid', 'mythic', 'pvp', 'social'];
 const ROLES_JEU = ['tank', 'heal', 'dps'];
@@ -190,7 +191,7 @@ const ACTIONS_REMPLACANTS = ['inscrire', 'desinscrire', 'modifierInscription', '
 let JOURNAL = null;
 // Simulation de rôle par l'administrateur (lecture seule)
 let SIMULATION = null;
-const ROLES_SIMULABLES = ['membre', 'organisateur', 'moderateur'];
+const ROLES_SIMULABLES = ['membre', 'moderateur'];
 
 function handle_(req) {
   MEMO = {};
@@ -219,7 +220,7 @@ function handle_(req) {
   let erreur = false;
   try {
     if (ecriture) lock.waitLock(20000);
-    if (ecriture) { try { purgerGlobaux_(); } catch (e) { /* rien */ } }
+    if (ecriture) { try { purgerGlobaux_(); migrerRoles_(); } catch (e) { /* rien */ } }
     let avant = null;
     if (ACTIONS_REMPLACANTS.indexOf(nom) >= 0) { try { avant = etatRemplacants_(evenementVise_(req)); } catch (e) { avant = null; } }
     const res = action(req);
@@ -1166,9 +1167,9 @@ function exigeCompte_(req) {
   return moi;
 }
 
-// Un organisateur gère ses propres événements ; un administrateur les gère tous.
+// Un membre gère les événements qu'il a créés ; les modérateurs et l'administrateur les gèrent tous.
 function peutGerer_(moi, ev) {
-  return !!moi && (ROLES_STAFF.includes(moi.role) || (moi.role === 'organisateur' && ev.cree_par === moi.id));
+  return !!moi && (ROLES_STAFF.includes(moi.role) || (moi.role === 'membre' && ev.cree_par === moi.id));
 }
 function exigeGestion_(moi, ev) {
   if (!peutGerer_(moi, ev)) fail_('Seuls l\'organisateur de cet événement et les administrateurs peuvent le modifier.');
@@ -1260,7 +1261,7 @@ function finEvenement_(e) {
   if (e.heure_fin) return (e.heure_fin < e.heure ? plusJours_(e.date, 1) : e.date) + 'T' + e.heure_fin;
   return e.date + 'T23:59';
 }
-// Un événement terminé n'est plus consultable par les membres et organisateurs (ni via le lien).
+// Un événement terminé n'est plus consultable par les membres (ni via le lien).
 // L'organisateur de l'événement garde l'accès 24 h après la fin, pour le pointage.
 function estMasque_(e, moi) {
   const fin = finEvenement_(e);
@@ -1383,6 +1384,18 @@ function globauxPublics_(staff) {
   const maintenant = maintenantParis_();
   return rows_('Globaux').filter((g) => staff || g.fin >= maintenant).sort((a, b) => String(a.debut).localeCompare(String(b.debut)))
     .map((g) => ({ id: g.id, title: g.titre, start: g.debut, end: g.fin, url: g.url, image: g.image, text: g.texte || '', current: g.debut <= maintenant && g.fin >= maintenant, expired: g.fin < maintenant }));
+}
+// Réécrit une fois pour toutes les anciens rôles « organisateur » en « membre » dans la feuille
+function migrerRoles_() {
+  const sh = table_('Comptes');
+  const n = sh.getLastRow();
+  if (n < 2) return;
+  const col = TABLES.Comptes.indexOf('role') + 1;
+  const plage = sh.getRange(2, col, n - 1, 1);
+  const vals = plage.getDisplayValues();
+  let change = false;
+  vals.forEach((r) => { if (r[0] === 'organisateur') { r[0] = 'membre'; change = true; } });
+  if (change) { plage.setValues(vals); delete MEMO.Comptes; }
 }
 function purgerGlobaux_() {
   const maintenant = maintenantParis_();
@@ -1698,6 +1711,7 @@ function lireTable_(nom) {
     if (!r[0]) return;
     const o = { _row: i + 2 };
     cols.forEach((c, j) => { o[c] = r[j]; });
+    if (nom === 'Comptes' && o.role === 'organisateur') o.role = 'membre'; // ancien rôle fusionné
     out.push(o);
   });
   return out;

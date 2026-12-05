@@ -746,7 +746,7 @@ function SecRoles({ D, stats }) {
   return (
     <>
       <Tuiles>
-        {["admin", "moderateur", "organisateur", "membre"].map((r) => <Tuile key={r} label={L[r] || r} value={roles[r] || 0} />)}
+        {["admin", "moderateur", "membre"].map((r) => <Tuile key={r} label={L[r] || r} value={roles[r] || 0} />)}
         <Tuile label="Actions journalisées" value={D.journal.length} sub={D.debutJournal ? "depuis le " + fDate(D.debutJournal) : "journal vide"} />
       </Tuiles>
       <div className="sb-grid">
@@ -793,7 +793,7 @@ function SecFrequentation({ D, stats }) {
   for (let i = 29; i >= 0; i--) {const d = window.isoDate(new Date(Date.now() - i * J));jours.push([d.slice(8) + "/" + d.slice(5, 7), parJour[d] ? parJour[d].s.size : 0]);}
   const appareilParSession = {};
   v.forEach((x) => {appareilParSession[x[1]] = x[3] ? "Mobile" : "Ordinateur";});
-  const pages = compter(v, (x) => ({ member: "Espace membre", organizer: "Organisateur", stats: "Statistiques", admin: "Administration", lien: "Lien unique" })[x[2]] || x[2]);
+  const pages = compter(v, (x) => ({ member: "S'inscrire à un événement", organizer: "Organiser un événement", stats: "Statistiques", admin: "Administration", lien: "Lien unique" })[x[2]] || x[2]);
   const connectes = new Set(v.filter((x) => x[4]).map((x) => x[1])).size;
   const inscritsSid = new Set(D.journal.filter((j) => j.sid && (j.action === "inscrire" || j.action === "inscrireParLien") && j.d.nouvelle).map((j) => j.sid));
   const conv = [...sessions].filter((s) => inscritsSid.has(s)).length;

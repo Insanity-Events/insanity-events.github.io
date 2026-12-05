@@ -51,13 +51,16 @@ function prefsStyle(prefs, baseTheme, systemDark, t) {
 }
 window.prefsStyle = prefsStyle;
 window.loadPrefs = loadPrefs;
-const ALLOWED_VIEWS = { membre: ["member", "account", "article"], organisateur: ["member", "organizer", "account", "article"], moderateur: ["member", "organizer", "stats", "admin", "account", "article"], admin: ["member", "organizer", "stats", "admin", "account", "article"] };
+const ALLOWED_VIEWS = { membre: ["member", "organizer", "account", "article"], moderateur: ["member", "organizer", "stats", "admin", "account", "article"], admin: ["member", "organizer", "stats", "admin", "account", "article"] };
 
 // Simulation de rôle (administrateur) : gardée pour l'onglet en cours
 const LS_SIMU = "wow_simulation";
 function getSimu() {try {return sessionStorage.getItem(LS_SIMU) || "";} catch (e) {return "";}}
 function setSimuStore(r) {try {r ? sessionStorage.setItem(LS_SIMU, r) : sessionStorage.removeItem(LS_SIMU);} catch (e) {}}
-const SIMU_LABELS = { membre: "Membre", organisateur: "Organisateur", moderateur: "Modérateur" };
+const SIMU_LABELS = { membre: "Membre", moderateur: "Modérateur" };
+// Affichage de « S'inscrire à un événement » : liste (par défaut) ou calendrier, gardé pour l'onglet
+const LS_MODE = "wow_member_mode";
+function getMode() {try {return sessionStorage.getItem(LS_MODE) === "calendrier" ? "calendrier" : "liste";} catch (e) {return "liste";}}
 
 function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
 function setToken(t) {try {t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN);} catch (e) {}}
@@ -112,6 +115,11 @@ function App() {
   const [globals, setGlobals] = uS([]);
   const [compteSupprime, setCompteSupprime] = uS(false);
   const [articleId, setArticleId] = uS(null);
+  const [memberMode, setMemberModeState] = uS(getMode); // liste | calendrier | fiche
+  function setMemberMode(m) {
+    setMemberModeState(m);
+    if (m !== "fiche") {try {sessionStorage.setItem(LS_MODE, m);} catch (e) {}}
+  }
   const [showReport, setShowReport] = uS(false);
   const [signalements, setSignalements] = uS([]);
   const [accountKey, setAccountKey] = uS(0);
@@ -197,6 +205,7 @@ function App() {
     const d = window.parseISO(ev.date);
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
     pickEvent(ev);setView("member");
+    if (memberMode !== "calendrier") setMemberMode("fiche");
     try {window.scrollTo({ top: 0, behavior: "smooth" });} catch (e) {}
   }
 
@@ -270,10 +279,10 @@ function App() {
           </div>
         </div>
         {me && globals.filter((g) => !g.expired).length > 0 && <window.GlobalBanner items={globals.filter((g) => !g.expired)} onOpen={openArticle} />}
-        {allowed.filter((v) => v !== "account" && v !== "article").length > 1 ?
+        {me && allowed.filter((v) => v !== "account" && v !== "article").length > 1 ?
         <nav className="viewnav">
-            <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
-            {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>}
+            <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => {setView("member");if (memberMode === "fiche") setMemberMode(getMode());}}>S'inscrire à un événement</button>
+            {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organiser un événement</button>}
             {allowed.includes("stats") && <button className={"vnav-btn" + (view === "stats" ? " on" : "")} onClick={() => setView("stats")}>Statistiques</button>}
             {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Administration{me && me.role === "admin" && signalements.filter((x) => x.statut !== "resolu").length > 0 && <span className="count-badge" title="Problèmes signalés à traiter">{signalements.filter((x) => x.statut !== "resolu").length}</span>}</button>}
           </nav> :
@@ -353,8 +362,25 @@ function App() {
           signalements={signalements} onTreatReport={(p) => act("traiterSignalement", p)} />
         </main> :
 
+      memberMode === "liste" ?
+      <main className="organizer-main listing-main">
+          <window.EventListing events={events} mode="liste" onMode={setMemberMode} onOpen={openEvent} />
+        </main> :
+
+      memberMode === "fiche" ?
+      <main className="organizer-main fiche-main">
+          <div className="fiche-bar">
+            <button type="button" className="oi-btn" onClick={() => setMemberMode(getMode())}>← Tous les événements</button>
+            <window.ModeSwitch mode="liste" onMode={(m) => setMemberMode(m)} />
+          </div>
+          {selected ? <EventDetail event={selected} me={me} busy={busy} onAuth={auth} groupActions={groupActions}
+        onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)} loadActivity={(id) => api("activiteEvenement", { evenementId: id })} loadJournal={(id) => api("journalEvenement", { evenementId: id })} /> :
+        <div className="empty-detail">Cet événement n'existe plus.</div>}
+        </main> :
+
       <main className="member">
           <section className="col-left">
+            <window.ModeSwitch mode="calendrier" onMode={setMemberMode} />
             <window.Calendar events={events} month={month} onMonth={changeMonth}
           selectedDate={selDate} onSelectDate={selectDate} />
             <div className="evlist">
@@ -386,7 +412,7 @@ function App() {
 
       {showReport && me &&
       <window.ReportDialog onClose={() => setShowReport(false)} onSend={(p) => act("signalerProbleme", p)}
-      contexte={({ member: "Espace membre", organizer: "Organisateur", stats: "Statistiques", admin: "Administration", account: "Mon compte", article: "Article" }[view] || view) + (view === "member" && selected ? " — " + selected.title + " (" + selected.date + ")" : "")} />
+      contexte={({ member: "S'inscrire à un événement", organizer: "Organiser un événement", stats: "Statistiques", admin: "Administration", account: "Mon compte", article: "Article" }[view] || view) + (view === "member" && selected ? " — " + selected.title + " (" + selected.date + ")" : "")} />
       }
 
       <TweaksPanel>
