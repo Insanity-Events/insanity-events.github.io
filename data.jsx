@@ -339,3 +339,37 @@ Object.assign(window, {
   CLASSES, RACES, ROLES, EVENT_TYPES, STATUSES, SEED_EVENTS, PVP_ZONE_GROUPS, PVP_ZONES, pvpRule, REALMS_FR, RAID_GROUPS, DUNGEON_GROUPS, DIFFICULTIES, applyCatalogue, SOCIAL_GROUPS: [],
   makeSignup, isoDate,
 });
+
+
+// ───────── Accessibilité : palettes pour daltoniens (Okabe-Ito) ─────────
+const PALETTES = {
+  aucun: null,
+  protanopie: { ok: "#0072B2", warn: "#E69F00", bad: "#D55E00", types: { raid: "#E69F00", mythic: "#CC79A7", pvp: "#D55E00", social: "#56B4E9" }, factions: { Alliance: "#0072B2", Horde: "#D55E00" } },
+  deuteranopie: { ok: "#0072B2", warn: "#E69F00", bad: "#D55E00", types: { raid: "#E69F00", mythic: "#CC79A7", pvp: "#D55E00", social: "#56B4E9" }, factions: { Alliance: "#0072B2", Horde: "#D55E00" } },
+  tritanopie: { ok: "#009E73", warn: "#CC79A7", bad: "#D55E00", types: { raid: "#CC79A7", mythic: "#0072B2", pvp: "#D55E00", social: "#009E73" }, factions: { Alliance: "#0072B2", Horde: "#D55E00" } }
+};
+const PALETTE_ORIGINALE = {
+  types: JSON.parse(JSON.stringify(EVENT_TYPES)),
+  statuts: JSON.parse(JSON.stringify(STATUSES))
+};
+function eclaircir(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v) => Math.min(255, Math.round(v + (255 - v) * 0.28));
+  return "#" + [n >> 16 & 255, n >> 8 & 255, n & 255].map((v) => c(v).toString(16).padStart(2, "0")).join("");
+}
+// Modifie les couleurs utilisées partout (types d'événements, statuts, factions). Renvoie les variables CSS --ok/--warn/--bad.
+function applyPalette(mode) {
+  const p = PALETTES[mode] || null;
+  Object.keys(EVENT_TYPES).forEach((k) => {
+    EVENT_TYPES[k].color = p ? p.types[k] : PALETTE_ORIGINALE.types[k].color;
+    EVENT_TYPES[k].accent = p ? eclaircir(p.types[k]) : PALETTE_ORIGINALE.types[k].accent;
+  });
+  STATUSES.confirmed.color = p ? p.ok : PALETTE_ORIGINALE.statuts.confirmed.color;
+  STATUSES.tentative.color = p ? p.warn : PALETTE_ORIGINALE.statuts.tentative.color;
+  if (window.FACTION_COLORS) {
+    window.FACTION_COLORS.Alliance = p ? p.factions.Alliance : "#4A8FE7";
+    window.FACTION_COLORS.Horde = p ? p.factions.Horde : "#D8434A";
+  }
+  return p ? { "--ok": p.ok, "--warn": p.warn, "--bad": p.bad } : {};
+}
+window.applyPalette = applyPalette;

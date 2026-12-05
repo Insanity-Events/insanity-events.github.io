@@ -14,11 +14,13 @@ function PublicSignup({ token, api, style, className }) {
   const [event, setEvent] = React.useState(null);
   const [err, setErr] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [globals, setGlobals] = React.useState([]);
 
   function apply(d) {
     if (d.site) setSite(d.site);
     if (d.catalogue) window.applyCatalogue(d.catalogue);
     if (d.event) setEvent(d.event);
+    if (d.globals) setGlobals(d.globals);
   }
   async function load() {
     try {apply(await api("evenementParLien", { lien: token, mes: lienAll() }));setErr("");} catch (ex) {setErr(ex.message);}
@@ -62,6 +64,7 @@ function PublicSignup({ token, api, style, className }) {
             {site && site.sousTitre && <div className="brand-sub">{site.sousTitre}</div>}
           </div>
         </div>
+        {globals.length > 0 && <window.GlobalBanner items={globals} />}
         <div style={{ marginLeft: "auto" }}></div>
         <a className="reset-btn login-btn" href={location.pathname}>Créer un compte / Se connecter</a>
       </header>
@@ -76,7 +79,7 @@ function PublicSignup({ token, api, style, className }) {
         </main> :
       !event ? <div className="loading">Chargement…</div> :
       <main className="public-main">
-          <window.EventDetail event={event} me={null} busy={busy}
+          <window.EventDetail event={event} me={null} busy={busy} loadActivity={() => api("activiteEvenement", { lien: token })}
         signupPanel={<LinkSignupPanel event={event} busy={busy} actions={actions} />} />
         </main>
       }

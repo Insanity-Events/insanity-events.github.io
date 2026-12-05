@@ -217,7 +217,78 @@ function validateCharacter(c) {
 function emptyCharacter() {return { name: "", realm: "", faction: "Alliance", race: "", cls: "", spec: "" };}
 
 // ---- Fenêtre « Mon compte » : personnages + déconnexion ----
-function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd }) {
+// ---- Ce que peut faire chaque type de compte ----
+const DROITS = [
+["S'inscrire aux événements, avec un ou plusieurs personnages", "oui", "oui", "oui", "oui"],
+["Voir le roster, les groupes, l'activité d'un événement", "oui", "oui", "oui", "oui"],
+["Consulter un événement terminé", "non", "les siens, 24 h après la fin", "oui", "oui"],
+["Créer des événements", "non", "oui", "oui", "oui"],
+["Modifier, annuler, supprimer un événement", "non", "les siens", "tous", "tous"],
+["Groupes, présences, pointage, ajout manuel, lien unique, journal d'un événement", "non", "ses événements", "tous", "tous"],
+["Voir et changer le code d'invitation", "non", "non", "oui", "oui"],
+["Gérer les inscriptions de tous (Administration)", "non", "non", "oui", "oui"],
+["Événements globaux (encart en haut du site)", "non", "non", "oui", "oui"],
+["Statistiques détaillées", "non", "non", "oui", "oui"],
+["Réinitialiser un mot de passe", "non", "non", "membres et organisateurs", "oui"],
+["Changer les rôles, supprimer des comptes", "non", "non", "non", "oui"],
+["Catégories d'événements, paramètres du site", "non", "non", "non", "oui"]];
+
+function RolesTable({ moi }) {
+  const cols = ["membre", "organisateur", "moderateur", "admin"];
+  return (
+    <div className="roles-table-wrap">
+      <table className="roles-table">
+        <thead><tr><th></th>{cols.map((c) => <th key={c} className={moi === c ? "moi" : ""}>{ROLE_LABELS[c]}{moi === c ? " (toi)" : ""}</th>)}</tr></thead>
+        <tbody>
+          {DROITS.map((r) =>
+          <tr key={r[0]}>
+              <td>{r[0]}</td>
+              {r.slice(1).map((v, i) => <td key={i} className={(v === "oui" ? "ok" : v === "non" ? "ko" : "partiel") + (moi === cols[i] ? " moi" : "")}>{v === "oui" ? "✓" : v === "non" ? "—" : v}</td>)}
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="admin-help">Le rôle par défaut d'un nouveau compte est <strong>Organisateur</strong>. Seul l'administrateur change les rôles.</p>
+    </div>);
+}
+
+// ---- Options d'affichage et d'accessibilité ----
+function A11yOptions({ prefs, onSave }) {
+  const p = prefs || {};
+  const set = (patch) => onSave({ ...p, ...patch });
+  const Seg = ({ k, options }) =>
+  <div className="seg">
+      {options.map(([v, l]) => <button key={v} type="button" className={"seg-btn" + (p[k] === v ? " on" : "")} aria-pressed={p[k] === v} onClick={() => set({ [k]: v })}>{l}</button>)}
+    </div>;
+  return (
+    <div className="a11y">
+      <div className="field">
+        <span className="field-label">Thème</span>
+        <Seg k="theme" options={[["sombre", "Sombre"], ["clair", "Clair"], ["systeme", "Système"]]} />
+      </div>
+      <div className="field">
+        <span className="field-label">Taille du texte</span>
+        <Seg k="taille" options={[["petite", "Petite"], ["normale", "Normale"], ["grande", "Grande"], ["tres-grande", "Très grande"]]} />
+      </div>
+      <div className="field">
+        <span className="field-label">Mode daltonien (couleurs des statuts, factions et types d'événements)</span>
+        <Seg k="daltonien" options={[["aucun", "Aucun"], ["protanopie", "Protanopie"], ["deuteranopie", "Deutéranopie"], ["tritanopie", "Tritanopie"]]} />
+      </div>
+      <label className="check-line"><input type="checkbox" checked={!!p.contraste} onChange={(e) => set({ contraste: e.target.checked })} /><span>Contraste renforcé</span></label>
+      <label className="check-line"><input type="checkbox" checked={p.animations === false} onChange={(e) => set({ animations: !e.target.checked })} /><span>Réduire les animations (diaporama et transitions)</span></label>
+      <p className="admin-help">Enregistré dans ton compte : tes réglages te suivent sur tous tes appareils.</p>
+    </div>);
+}
+
+function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd, onDeleteSelf, prefs, onSavePrefs }) {
+  const [suppr, setSuppr] = React.useState(null); // {mdp, ok}
+  const [supprErr, setSupprErr] = React.useState("");
+  async function supprimer(e) {
+    e.preventDefault();
+    setSupprErr("");
+    if (!suppr.ok) return setSupprErr("Coche la case pour confirmer.");
+    try {await onDeleteSelf(suppr.mdp);} catch (ex) {setSupprErr(ex.message);}
+  }
   const [edit, setEdit] = React.useState(null); // null | personnage en cours d'édition
   const [err, setErr] = React.useState("");
   const [pwd, setPwd] = React.useState(startPwd ? { ancien: "", nouveau: "", confirm: "" } : null);
@@ -309,10 +380,44 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
             </form>
         }
           {pwdMsg && <div className={pwdMsg === "Mot de passe modifié." ? "form-ok" : "form-err"} style={{ marginTop: 10 }}>{pwdMsg}</div>}
+
+          {onDeleteSelf && !pwd &&
+        <div className="danger-zone">
+              {!suppr ?
+          <button type="button" className="oi-btn danger" onClick={() => {setSuppr({ mdp: "", ok: false });setSupprErr("");}}>Supprimer mon compte</button> :
+          <form onSubmit={supprimer}>
+                  <div className="danger-title">Supprimer mon compte — définitif et irréversible</div>
+                  <p className="admin-help">Conformément au RGPD, ton compte, tes personnages, toutes tes inscriptions et tout ton historique seront <strong>totalement effacés</strong> de la base de données. Les places que tu occupais seront libérées. Rien ne pourra être récupéré.</p>
+                  <label className="field">
+                    <span className="field-label">Ton mot de passe, pour confirmer</span>
+                    <PasswordInput value={suppr.mdp} onChange={(v) => setSuppr({ ...suppr, mdp: v })} autoComplete="current-password" />
+                  </label>
+                  <label className="check-line"><input type="checkbox" checked={suppr.ok} onChange={(e) => setSuppr({ ...suppr, ok: e.target.checked })} /><span>Je comprends que la suppression est définitive.</span></label>
+                  {supprErr && <div className="form-err">{supprErr}</div>}
+                  <div className="modal-actions">
+                    <button type="button" className="oi-btn" onClick={() => setSuppr(null)}>Annuler</button>
+                    <button type="submit" className="btn-danger" disabled={busy || !suppr.mdp}>Supprimer définitivement</button>
+                  </div>
+                </form>
+          }
+            </div>
+        }
+
+          {onSavePrefs &&
+        <>
+              <div className="acc-section-head" style={{ marginTop: 22 }}><span className="field-label">Affichage et accessibilité</span></div>
+              <A11yOptions prefs={prefs} onSave={onSavePrefs} />
+            </>
+        }
+
+          <details className="roles-details" style={{ marginTop: 18 }}>
+            <summary>Ce que peut faire chaque type de compte</summary>
+            <RolesTable moi={me.role} />
+          </details>
         </>
       }
     </Modal>);
 
 }
 
-Object.assign(window, { RealmField, Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });
+Object.assign(window, { RolesTable, A11yOptions, RealmField, Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });

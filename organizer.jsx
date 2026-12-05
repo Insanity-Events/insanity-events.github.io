@@ -2,7 +2,7 @@
 const { useState: useStateOrg, useMemo: useMemoOrg } = React;
 
 function emptyForm() {
-  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", endTime: "23:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "", difficulty: "" };
+  return { title: "", type: "raid", date: window.todayISO(), time: "21:00", endDate: "", endTime: "23:00", cap: 20, ilvl: 0, desc: "", zone: "", faction: "", difficulty: "" };
 }
 
 // Titre proposé automatiquement : « Instance — Difficulté »
@@ -64,7 +64,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
 
   function startEdit(ev) {
     setEditId(ev.id);
-    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, endTime: ev.endTime || "", cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "", difficulty: ev.difficulty || "" });
+    setForm({ title: ev.title, type: ev.type, date: ev.date, time: ev.time, endDate: ev.endDate && ev.endDate !== ev.date ? ev.endDate : "", endTime: ev.endTime || "", cap: ev.cap || 0, ilvl: ev.ilvl || 0, desc: ev.desc || "", zone: ev.zone || "", faction: ev.faction || "", difficulty: ev.difficulty || "" });
     if (window.scrollOrgTop) window.scrollOrgTop();
   }
   function reset() {setForm(emptyForm());setEditId(null);}
@@ -167,17 +167,23 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
             </div>
           }
 
-          <div className="field-row three">
+          <div className="field-row">
             <label className="field">
-              <span className="field-label">Date</span>
-              <input className="inp" type="date" value={form.date} onChange={(e) => set("date", e.target.value)} />
+              <span className="field-label">Date de début</span>
+              <input className="inp" type="date" value={form.date} onChange={(e) => {const v = e.target.value;setForm((f) => ({ ...f, date: v, endDate: f.endDate && f.endDate < v ? v : f.endDate }));}} />
             </label>
             <label className="field">
-              <span className="field-label">Début</span>
+              <span className="field-label">Heure de début</span>
               <input className="inp" type="time" value={form.time} onChange={(e) => set("time", e.target.value)} />
             </label>
+          </div>
+          <div className="field-row">
             <label className="field">
-              <span className="field-label">Fin</span>
+              <span className="field-label">Date de fin</span>
+              <input className="inp" type="date" min={form.date} value={form.endDate || form.date} onChange={(e) => set("endDate", e.target.value === form.date ? "" : e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="field-label">Heure de fin</span>
               <input className="inp" type="time" value={form.endTime || ""} onChange={(e) => set("endTime", e.target.value)} />
             </label>
           </div>

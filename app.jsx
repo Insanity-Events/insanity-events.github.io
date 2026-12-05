@@ -4,6 +4,7 @@ const { useState: uS, useEffect: uE, useMemo: uM, useRef: uR } = React;
 const THEMES = {
   Nocturne: { "--bg": "#101117", "--bg2": "#14161D", "--surface": "#1B1D26", "--surface2": "#232634", "--text": "#ECEDF2", "--muted": "#9395A3", "--border": "rgba(255,255,255,0.09)", "--border2": "rgba(255,255,255,0.14)", "--shadow": "0 18px 48px rgba(0,0,0,0.45)" },
   Cendres: { "--bg": "#16110D", "--bg2": "#1B1510", "--surface": "#221A13", "--surface2": "#2C2218", "--text": "#F1E8DD", "--muted": "#A8998A", "--border": "rgba(255,235,210,0.10)", "--border2": "rgba(255,235,210,0.16)", "--shadow": "0 18px 48px rgba(0,0,0,0.5)" },
+  Clair: { "--bg": "#F2F3F7", "--bg2": "#E9EBF1", "--surface": "#FFFFFF", "--surface2": "#F4F5F9", "--text": "#1B1D26", "--muted": "#5D6070", "--border": "rgba(20,25,45,0.12)", "--border2": "rgba(20,25,45,0.2)", "--shadow": "0 14px 36px rgba(20,25,45,0.14)" },
   Parchemin: { "--bg": "#E7DFCE", "--bg2": "#EFE8D9", "--surface": "#F7F1E3", "--surface2": "#FBF6EC", "--text": "#2C271E", "--muted": "#7C715C", "--border": "rgba(60,45,20,0.14)", "--border2": "rgba(60,45,20,0.22)", "--shadow": "0 18px 44px rgba(80,60,30,0.18)" }
 };
 const ACCENTS = { Or: "#C9A227", Arcane: "#A371F7", Émeraude: "#2FB59B", Azur: "#5B8DEF" };
@@ -18,6 +19,38 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 } /*EDITMODE-END*/;
 
 const LS_TOKEN = "wow_session_v1";
+const LS_PREFS = "wow_prefs_v1";
+const PREFS_DEFAUT = { theme: "sombre", taille: "normale", daltonien: "aucun", contraste: false, animations: true };
+const ZOOMS = { petite: 0.9, normale: 1, grande: 1.12, "tres-grande": 1.25 };
+function loadPrefs() {try {return { ...PREFS_DEFAUT, ...JSON.parse(localStorage.getItem(LS_PREFS) || "{}") };} catch (e) {return { ...PREFS_DEFAUT };}}
+function storePrefs(p) {try {localStorage.setItem(LS_PREFS, JSON.stringify(p));} catch (e) {}}
+// Thème système : suit le réglage clair/sombre de l'appareil
+function useSystemDark() {
+  const q = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  const [dark, setDark] = React.useState(q ? q.matches : true);
+  React.useEffect(() => {
+    if (!q) return;
+    const f = (e) => setDark(e.matches);
+    q.addEventListener ? q.addEventListener("change", f) : q.addListener(f);
+    return () => {q.removeEventListener ? q.removeEventListener("change", f) : q.removeListener(f);};
+  }, []);
+  return dark;
+}
+// Variables CSS et classes à appliquer selon les préférences d'accessibilité
+function prefsStyle(prefs, baseTheme, systemDark, t) {
+  const clair = prefs.theme === "clair" || prefs.theme === "systeme" && !systemDark;
+  const vars = clair ? THEMES.Clair : THEMES[baseTheme] || THEMES.Nocturne;
+  const pal = window.applyPalette ? window.applyPalette(prefs.daltonien) : {};
+  const style = { ...vars, "--gold": clair && t.accent === "#C9A227" ? "#9A7A10" : t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont, ...pal };
+  if (prefs.contraste) Object.assign(style, clair ?
+  { "--muted": "#33364A", "--border": "rgba(0,0,0,0.35)", "--border2": "rgba(0,0,0,0.5)", "--text": "#000" } :
+  { "--muted": "#D3D5E0", "--border": "rgba(255,255,255,0.3)", "--border2": "rgba(255,255,255,0.45)", "--text": "#fff" });
+  style.zoom = ZOOMS[prefs.taille] || 1;
+  const cls = (clair ? " light" : "") + (prefs.contraste ? " contrast" : "") + (prefs.animations === false ? " no-motion" : "");
+  return { style, cls, clair };
+}
+window.prefsStyle = prefsStyle;
+window.loadPrefs = loadPrefs;
 const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer"], moderateur: ["member", "organizer", "stats", "admin"], admin: ["member", "organizer", "stats", "admin"] };
 
 function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
@@ -69,9 +102,14 @@ function App() {
   const [month, setMonth] = uS(() => {const d = new Date();return new Date(d.getFullYear(), d.getMonth(), 1);});
   const [selId, setSelId] = uS(null);
   const [selDate, setSelDate] = uS(null);
+  const [prefs, setPrefs] = uS(loadPrefs);
+  const [globals, setGlobals] = uS([]);
+  const [compteSupprime, setCompteSupprime] = uS(false);
 
   function apply(data) {
     if (data.jeton) setToken(data.jeton);
+    if (data.me && data.me.preferences) {setPrefs(data.me.preferences);storePrefs(data.me.preferences);}
+    if (data.globals) setGlobals(data.globals);
     if (!data.me && getToken()) setToken("");
     setEvents(data.events || []);
     setMe(data.me || null);
@@ -127,7 +165,7 @@ function App() {
   }
   function selectDate(iso) {
     setSelDate(iso);
-    const evs = events.filter((e) => e.date === iso).sort((a, b) => a.time.localeCompare(b.time));
+    const evs = events.filter((e) => window.covers(e, iso)).sort((a, b) => a.time.localeCompare(b.time));
     if (evs.length) setSelId(evs[0].id);
   }
   function pickEvent(ev) {setSelId(ev.id);setSelDate(ev.date);}
@@ -183,13 +221,22 @@ function App() {
   const editSignup = (inscriptionId, payload) => act("modifierInscription", { inscriptionId, ...payload });
   const saveSettings = (nom, sousTitre) => act("sauverParametres", { nom, sousTitre });
   async function changeCode(ancien, nouveau) {await act("changerMotDePasse", { ancien, nouveau });setWeakPwd(false);}
+  async function deleteSelf(motDePasse) {
+    await api("supprimerMonCompte", { motDePasse });
+    setToken("");setMe(null);setComptes([]);setEvents([]);setShowAccount(false);setView("member");setCompteSupprime(true);
+  }
+  async function savePrefs(p) {
+    setPrefs(p);storePrefs(p);
+    try {await act("sauverPreferences", { preferences: p });} catch (e) {/* gardé sur cet appareil */}
+  }
 
-  const themeVars = THEMES[t.theme] || THEMES.Nocturne;
-  const rootStyle = { ...themeVars, "--gold": t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont };
+  const systemDark = useSystemDark();
+  const P = prefsStyle(prefs, t.theme, systemDark, t);
+  const rootStyle = P.style;
   const mySignup = selected ? selected.signups.find((s) => s.mine) || null : null;
 
   return (
-    <div className={"app" + (t.decor ? " decor" : "")} style={rootStyle} data-theme={t.theme}>
+    <div className={"app" + (t.decor ? " decor" : "") + P.cls} style={rootStyle} data-theme={t.theme}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-sigil" style={{ borderColor: t.accent }}>⚔</span>
@@ -198,6 +245,7 @@ function App() {
             {site.sousTitre && <div className="brand-sub">{site.sousTitre}</div>}
           </div>
         </div>
+        {me && globals.filter((g) => !g.expired).length > 0 && <window.GlobalBanner items={globals.filter((g) => !g.expired)} />}
         {allowed.length > 1 ?
         <nav className="viewnav">
             <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
@@ -227,6 +275,7 @@ function App() {
       <main className="gate">
           <div className="gate-card">
             <h1 className="gate-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Accès réservé aux membres</h1>
+            {compteSupprime && <div className="form-ok" style={{ marginBottom: 12 }}>Ton compte et toutes tes données ont été définitivement supprimés.</div>}
             <p className="gate-text">Connecte-toi ou crée ton compte pour voir le planning des événements et t'inscrire.</p>
             <window.AuthBox onAuth={auth} busy={busy} />
           </div>
@@ -245,7 +294,8 @@ function App() {
       view === "admin" && allowed.includes("admin") ?
       <main className="organizer-main">
           <window.AdminPanel me={me} events={events} comptes={comptes} site={site} busy={busy} onSetRole={setRole}
-          onResetCode={resetCode} onDeleteAccount={deleteAccount} onEditSignup={editSignup} onSaveSettings={saveSettings}
+          onResetCode={resetCode} onDeleteAccount={deleteAccount} globals={globals}
+          onSaveGlobal={(g) => act("sauverGlobal", { global: g })} onDeleteGlobal={(id) => act("supprimerGlobal", { id })} onEditSignup={editSignup} onSaveSettings={saveSettings}
           codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions} />
         </main> :
 
@@ -268,7 +318,7 @@ function App() {
 
           <section className="col-right">
             {selected ? <EventDetail event={selected} me={me} busy={busy} onAuth={auth} groupActions={groupActions}
-          onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)} /> :
+          onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)}  loadActivity={(id) => api("activiteEvenement", { evenementId: id })} loadJournal={(id) => api("journalEvenement", { evenementId: id })} /> :
           <div className="empty-detail">Aucun événement programmé pour le moment.</div>}
           </section>
         </main>
@@ -281,7 +331,8 @@ function App() {
       }
       {showAccount && me &&
       <window.AccountModal me={me} busy={busy} onClose={() => setShowAccount(false)}
-      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} startPwd={accountPwd} />
+      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} startPwd={accountPwd}
+      onDeleteSelf={deleteSelf} prefs={prefs} onSavePrefs={savePrefs} />
       }
 
       <TweaksPanel>
@@ -297,7 +348,8 @@ function App() {
 
 }
 
-function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActions, signupPanel }) {
+function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActions, signupPanel, loadActivity, loadJournal }) {
+  if (event.hidden) return <div className="detail"><window.EndedNotice event={event} /></div>;
   const t = window.EVENT_TYPES[event.type] || window.EVENT_TYPES.social;
   const { total, bench } = window.rosterCounts(event);
   return (
@@ -331,6 +383,10 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
           {event.cancelled ? <div className="org-empty cancel-note">Cet événement est annulé : les inscriptions sont fermées.</div> :
           signupPanel || <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />}
         </div>
+      </div>
+      <div className="detail-foot">
+        <window.ActivityFeed event={event} loadActivity={loadActivity} />
+        {event.canEdit && loadJournal && <div className="journal-bar"><window.JournalButton event={event} loadJournal={loadJournal} /></div>}
       </div>
     </div>);
 

@@ -6,7 +6,21 @@ const WEEKDAYS_FR = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 function parseISO(iso) {const [y, m, d] = iso.split("-").map(Number);return new Date(y, m - 1, d);}
 function fmtLong(iso) {const d = parseISO(iso);const wd = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][d.getDay()];return `${wd} ${d.getDate()} ${MONTHS_FR[d.getMonth()]}`;}
-function fmtHours(e) {return e.endTime ? e.time + " – " + e.endTime : e.time;}
+function fmtHours(e) {
+  if (e.endDate && e.endDate !== e.date && e.endTime) {
+    const lendemain = window.isoDate(new Date(parseISO(e.date).getTime() + 86400000)) === e.endDate && e.endTime < e.time;
+    return lendemain ? e.time + " – " + e.endTime : e.time + " → " + fmtShort(e.endDate) + " " + e.endTime;
+  }
+  return e.endTime ? e.time + " – " + e.endTime : e.time;
+}
+// L'événement occupe-t-il ce jour ? (événements sur plusieurs jours)
+function covers(e, iso) {
+  const fin = e.endDate && e.endDate > e.date && !(e.endTime && e.endTime < e.time && window.isoDate(new Date(parseISO(e.date).getTime() + 86400000)) === e.endDate) ? e.endDate : e.date;
+  return iso >= e.date && iso <= fin;
+}
+function lastDay(e) {
+  return e.endDate && e.endDate > e.date && !(e.endTime && e.endTime < e.time && window.isoDate(new Date(parseISO(e.date).getTime() + 86400000)) === e.endDate) ? e.endDate : e.date;
+}
 function fmtShort(iso) {const d = parseISO(iso);return `${d.getDate()} ${MONTHS_FR[d.getMonth()].slice(0, 4)}.`;}
 function todayISO() {const d = new Date();return window.isoDate(d);}
 
@@ -61,11 +75,20 @@ function Calendar({ events, month, onMonth, selectedDate, onSelectDate }) {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const startWd = (first.getDay() + 6) % 7; // monday-first
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const byDate = useMemo(() => {
-    const m = {};
-    events.forEach((e) => {(m[e.date] = m[e.date] || []).push(e);});
-    return m;
+  // Couloirs : chaque événement garde la même ligne sur tous ses jours (pour suivre les événements sur plusieurs jours)
+  const lanes = useMemo(() => {
+    const tri = [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    const finCouloir = [];
+    const res = {};
+    tri.forEach((e) => {
+      let l = finCouloir.findIndex((f) => f < e.date);
+      if (l < 0) {l = finCouloir.length;finCouloir.push("");}
+      finCouloir[l] = lastDay(e);
+      res[e.id] = l;
+    });
+    return res;
   }, [events]);
+  const MAX_LIGNES = 3;
 
   const cells = [];
   for (let i = 0; i < startWd; i++) cells.push(null);
@@ -91,15 +114,25 @@ function Calendar({ events, month, onMonth, selectedDate, onSelectDate }) {
         {cells.map((d, i) => {
           if (d == null) return <div key={i} className="cal-cell empty"></div>;
           const iso = window.isoDate(new Date(month.getFullYear(), month.getMonth(), d));
-          const evs = byDate[iso] || [];
+          const evs = events.filter((e) => covers(e, iso));
+          const lignes = [];
+          evs.forEach((e) => {if (lanes[e.id] < MAX_LIGNES) lignes[lanes[e.id]] = e;});
+          const caches = evs.filter((e) => lanes[e.id] >= MAX_LIGNES).length;
           const isToday = iso === today;
           const isSel = iso === selectedDate;
           return (
             <button key={i} className={"cal-cell" + (isToday ? " today" : "") + (isSel ? " sel" : "") + (evs.length ? " has" : "")}
             onClick={() => onSelectDate(iso)}>
               <span className="cal-num">{d}</span>
-              <span className="cal-dots">
-                {evs.slice(0, 4).map((e) => <span key={e.id} className="cal-dot" style={{ background: window.EVENT_TYPES[e.type].accent }}></span>)}
+              <span className="cal-lines">
+                {Array.from({ length: Math.min(MAX_LIGNES, Math.max(lignes.length, 0)) }).map((_, l) => {
+                  const e = lignes[l];
+                  if (!e) return <span key={l} className="cal-line vide"></span>;
+                  const debut = e.date === iso, fin = lastDay(e) === iso;
+                  return <span key={l} className={"cal-line" + (debut ? " debut" : "") + (fin ? " fin" : "") + (e.cancelled ? " annule" : "")}
+                  title={e.title + " — " + window.fmtHours(e)} style={{ background: window.EVENT_TYPES[e.type].accent }}></span>;
+                })}
+                {caches > 0 && <span className="cal-more">+{caches}</span>}
               </span>
             </button>);
 
@@ -121,7 +154,7 @@ function EventRow({ event, active, onClick }) {
           <TypeTag type={event.type} small />
           <span className="er-date">{fmtShort(event.date)} · {fmtHours(event)}</span>
         </div>
-        <div className="er-title">{event.title}{event.cancelled && <span className="cancel-badge">Annulé</span>}</div>
+        <div className="er-title">{event.title}{event.cancelled && <span className="cancel-badge">Annulé</span>}{event.hidden && <span className="cancel-badge ended">Terminé</span>}</div>
         <div className="er-roles">
           {event.type === "pvp" ? <FactionChips event={event} /> :
           <>
@@ -138,6 +171,7 @@ function EventRow({ event, active, onClick }) {
 
 // ---- JcJ : factions et groupes ----
 const FACTION_COLORS = { Alliance: "#4A8FE7", Horde: "#D8434A" };
+window.FACTION_COLORS = FACTION_COLORS;
 
 // faction = null → tous les joueurs (arènes)
 function sideCount(event, faction) {
@@ -935,8 +969,126 @@ function eventGroups(event) {
   return [];
 }
 
+// ---- Journal détaillé (organisateur / modération) ----
+function JournalButton({ event, loadJournal }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [onglet, setOnglet] = useState("journal");
+  if (!event.canEdit || !loadJournal) return null;
+  async function ouvrir() {
+    setOpen(true);setData(null);setErr("");
+    try {setData(await loadJournal(event.id));} catch (ex) {setErr(ex.message);}
+  }
+  const fd = (iso) => {const t = Date.parse(iso || "");if (isNaN(t)) return iso || "—";const d = new Date(t);return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });};
+  return (
+    <>
+      <button type="button" className="oi-btn" onClick={ouvrir}>Journal de l'événement</button>
+      {open &&
+      <window.Modal title={"Journal — " + event.title} onClose={() => setOpen(false)}>
+          <div className="seg" style={{ marginBottom: 12 }}>
+            <button type="button" className={"seg-btn" + (onglet === "journal" ? " on" : "")} onClick={() => setOnglet("journal")}>Historique</button>
+            <button type="button" className={"seg-btn" + (onglet === "inscrits" ? " on" : "")} onClick={() => setOnglet("inscrits")}>Dates d'inscription</button>
+          </div>
+          {err && <div className="form-err">{err}</div>}
+          {!data && !err && <div className="loading">Chargement…</div>}
+          {data && onglet === "journal" && (data.journal.length ?
+        <div className="journal-list">
+              {data.journal.map((j, i) =>
+          <div key={i} className={"journal-item" + (j.action.indexOf("erreur:") === 0 ? " erreur" : "")}>
+                  <span className="journal-quand">{fd(j.quand)}</span>
+                  <span className="journal-texte">{j.texte}</span>
+                </div>
+          )}
+            </div> : <div className="org-empty">Rien n'a encore été enregistré pour cet événement.</div>)}
+          {data && onglet === "inscrits" && (data.inscrits.length ?
+        <div className="sb-table-wrap"><table className="sb-table">
+              <thead><tr><th>Personnage</th><th>Inscrit le</th><th>Dernière modif.</th><th>Statut</th><th>Origine</th></tr></thead>
+              <tbody>{data.inscrits.map((x, i) => <tr key={i}><td>{x.perso}</td><td>{fd(x.creeLe)}</td><td>{fd(x.majLe)}</td><td>{(window.STATUSES[x.statut] || {}).label}</td><td>{x.origine}</td></tr>)}</tbody>
+            </table></div> : <div className="org-empty">Aucun inscrit.</div>)}
+          <p className="admin-help" style={{ marginTop: 12 }}>Visible uniquement par l'organisateur de l'événement, les modérateurs et l'administrateur.</p>
+        </window.Modal>
+      }
+    </>);
+}
+
+// ---- Petit fil d'activité public sous l'événement ----
+function ActivityFeed({ event, loadActivity }) {
+  const [list, setList] = useState(null);
+  const [tout, setTout] = useState(false);
+  const signature = event.id + "|" + event.date + event.time + (event.cancelled ? "x" : "") + "|" + event.signups.map((s) => s.id + s.status + s.faction + (s.bench ? "b" : "") + s.pseudo).join(",");
+  useEffect(() => {
+    let vivant = true;
+    if (!loadActivity) return;
+    loadActivity(event.id).then((d) => {if (vivant) setList(d.activite || []);}).catch(() => {if (vivant) setList([]);});
+    return () => {vivant = false;};
+  }, [signature]);
+  if (!loadActivity || !list || !list.length) return null;
+  const fd = (iso) => {const t = Date.parse(iso || "");if (isNaN(t)) return "";const d = new Date(t);return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " · " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });};
+  const visibles = tout ? list : list.slice(0, 6);
+  return (
+    <div className="activity">
+      <div className="activity-title">Activité récente</div>
+      {visibles.map((a, i) =>
+      <div key={i} className="activity-item"><span className="activity-quand">{fd(a.quand)}</span><span>{a.texte}</span></div>
+      )}
+      {list.length > 6 && <button type="button" className="link-btn" onClick={() => setTout(!tout)}>{tout ? "Voir moins" : "Voir tout (" + list.length + ")"}</button>}
+    </div>);
+}
+
+// ---- Événement terminé (membres / organisateurs) ----
+function EndedNotice({ event }) {
+  return (
+    <div className="ended-notice">
+      <div className="ended-icon">⌛</div>
+      <h2 className="ended-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Cet événement est terminé</h2>
+      <p>« {event.title} » s'est terminé le {fmtLong(lastDay(event))}{event.endTime ? " à " + event.endTime : ""}. Il n'est plus consultable.</p>
+      <p>Si tu as des questions à son sujet, rapproche-toi de l'équipe de modération ou de l'administrateur.</p>
+    </div>);
+}
+
+// ---- Encart « Événement global » dans l'en-tête : diaporama ----
+function fmtGlobal(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return d.getDate() + " " + MONTHS_FR[d.getMonth()].slice(0, 4) + ". " + iso.slice(11, 16);
+}
+function GlobalBanner({ items }) {
+  const [i, setI] = useState(0);
+  const [pause, setPause] = useState(false);
+  const n = items.length;
+  useEffect(() => {
+    if (n < 2 || pause) return;
+    const id = setInterval(() => setI((x) => (x + 1) % n), 6000);
+    return () => clearInterval(id);
+  }, [n, pause]);
+  if (!n) return null;
+  const g = items[i % n];
+  const quand = g.current ? "Jusqu'au " + fmtGlobal(g.end) : "Du " + fmtGlobal(g.start) + " au " + fmtGlobal(g.end);
+  const ouvrir = () => {if (g.url) window.open(g.url, "_blank", "noopener");};
+  return (
+    <div className={"global-banner" + (g.url ? " cliquable" : "")} onMouseEnter={() => setPause(true)} onMouseLeave={() => setPause(false)}
+    role={g.url ? "link" : undefined} tabIndex={g.url ? 0 : undefined} onKeyDown={(e) => {if (e.key === "Enter") ouvrir();}}
+    title={g.title + (g.url ? " — ouvrir l'article" : "")}>
+      <div className="gb-slide" key={g.id} onClick={ouvrir}>
+        {g.image ? <img className="gb-img" src={g.image} alt="" /> : <span className="gb-img gb-noimg">★</span>}
+        <span className="gb-text">
+          <span className="gb-tag">Événement global</span>
+          <span className="gb-title">{g.title}</span>
+          <span className="gb-when">{quand}</span>
+        </span>
+      </div>
+      {n > 1 &&
+      <span className="gb-dots">
+          {items.map((x, k) => <button key={x.id} type="button" className={"gb-dot" + (k === i % n ? " on" : "")} aria-label={"Afficher " + x.title} onClick={(e) => {e.stopPropagation();setI(k);}}></button>)}
+        </span>
+      }
+    </div>);
+}
+
 Object.assign(window, {
-  fmtHours, eventGroups,
+  GlobalBanner, fmtGlobal,
+  fmtHours, eventGroups, covers, lastDay, JournalButton, ActivityFeed, EndedNotice,
   ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO

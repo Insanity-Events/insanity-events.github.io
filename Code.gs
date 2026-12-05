@@ -18,10 +18,10 @@
  */
 
 const TABLES = {
-  Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le'],
+  Comptes: ['id', 'nom', 'nom_cle', 'sel', 'empreinte', 'role', 'cree_le', 'preferences'],
   Sessions: ['jeton', 'compte_id', 'cree_le'],
   Personnages: ['id', 'compte_id', 'nom', 'faction', 'race', 'classe', 'spe', 'cree_le', 'royaume', 'principal'],
-  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin', 'lien', 'statut', 'fin_reelle'],
+  Evenements: ['id', 'titre', 'type', 'date', 'heure', 'places', 'ilvl', 'description', 'cree_par', 'cree_le', 'zone', 'faction', 'difficulte', 'heure_fin', 'lien', 'statut', 'fin_reelle', 'date_fin'],
   Inscriptions: ['id', 'evenement_id', 'compte_id', 'perso_id', 'spe', 'role', 'statut', 'maj_le', 'inscrit_le', 'commentaire', 'groupe', 'joueur_manuel', 'cree_le', 'pointage', 'ilvl'],
   Parametres: ['cle', 'valeur'],
   Categories: ['id', 'type', 'groupe', 'nom', 'mode', 'par_faction', 'taille', 'ordre', 'actif'],
@@ -29,6 +29,8 @@ const TABLES = {
   Journal: ['id', 'quand', 'sid', 'compte_id', 'acteur', 'action', 'evenement_id', 'inscription_id', 'details'],
   // Fréquentation : une ligne par page vue
   Visites: ['quand', 'sid', 'page', 'appareil', 'compte_id'],
+  // Événements globaux (bandeau défilant en haut du site) : Twitch Drops, annonces…
+  Globaux: ['id', 'titre', 'debut', 'fin', 'url', 'image', 'cree_par', 'cree_le'],
 };
 
 const PARAMETRES_DEFAUT = {
@@ -181,7 +183,7 @@ function initialiser() {
 }
 
 // Actions en lecture seule : ni verrou, ni journal
-const LECTURES = ['etat', 'statistiques', 'evenementParLien'];
+const LECTURES = ['etat', 'statistiques', 'evenementParLien', 'journalEvenement', 'activiteEvenement'];
 // Actions qui peuvent faire passer quelqu'un titulaire / remplaçant
 const ACTIONS_REMPLACANTS = ['inscrire', 'desinscrire', 'modifierInscription', 'ajouterJoueurManuel', 'inscrireParLien', 'desinscrireParLien', 'modifierEvenement'];
 let JOURNAL = null;
@@ -201,10 +203,11 @@ function handle_(req) {
   let erreur = false;
   try {
     if (ecriture) lock.waitLock(20000);
+    if (ecriture) { try { purgerGlobaux_(); } catch (e) { /* rien */ } }
     let avant = null;
     if (ACTIONS_REMPLACANTS.indexOf(nom) >= 0) { try { avant = etatRemplacants_(evenementVise_(req)); } catch (e) { avant = null; } }
     const res = action(req);
-    if (journalise) {
+    if (journalise && !JOURNAL.ignorer) {
       try {
         journaliser_(req, nom, null);
         if (avant) journaliserRemplacants_(req, avant);
@@ -214,7 +217,7 @@ function handle_(req) {
   } catch (err) {
     erreur = true;
     const msg = err && err.utilisateur ? err.message : 'Erreur serveur : ' + (err && err.message);
-    if (journalise) {
+    if (journalise && nom !== 'supprimerMonCompte') {
       try { journaliser_(req, nom, { message: msg, type: err && err.utilisateur ? 'validation' : 'exception' }); } catch (e) { /* rien */ }
     }
     return json_({ ok: false, erreur: msg });
@@ -285,9 +288,10 @@ function etatRemplacants_(evId) {
   if (!ev) return null;
   const persoParId = {};
   rows_('Personnages').forEach((p) => { persoParId[p.id] = p; });
-  const v = vueEvenement_(ev, { moi: null, gestion: false, persoParId: persoParId, inscriptions: rows_('Inscriptions'), nomCompte: {}, mesLien: {} });
+  const v = vueEvenement_(ev, { moi: null, gestion: false, brut: true, persoParId: persoParId, inscriptions: rows_('Inscriptions'), nomCompte: {}, mesLien: {} });
   const res = { evId: evId, places: {} };
-  v.signups.forEach((x) => { res.places[x.id] = x.bench ? 'remplacant' : x.status === 'absent' ? 'absent' : 'titulaire'; });
+  res.noms = {};
+  v.signups.forEach((x) => { res.places[x.id] = x.bench ? 'remplacant' : x.status === 'absent' ? 'absent' : 'titulaire'; res.noms[x.id] = x.pseudo; });
   return res;
 }
 
@@ -302,7 +306,7 @@ function journaliserRemplacants_(req, avant) {
     else if (b === 'remplacant' && a !== 'remplacant') action = 'mis_remplacant';
     if (action) {
       lignes.push({ id: newId_('j_'), quand: maintenant_(), sid: '', compte_id: '', acteur: 'automatique', action: action,
-        evenement_id: avant.evId, inscription_id: id, details: '{}' });
+        evenement_id: avant.evId, inscription_id: id, details: JSON.stringify({ perso: apres.noms[id] || '', cause: JOURNAL.cause || '' }) });
     }
   });
   insertMany_('Journal', lignes);
@@ -406,7 +410,7 @@ const ACTIONS = {
     const moi = exigeCompte_(req);
     const perso = rows_('Personnages').find((p) => p.id === req.id && p.compte_id === moi.id);
     if (!perso) fail_('Personnage introuvable.');
-    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.perso_id === perso.id));
+    retirerAvecJournal_(rows_('Inscriptions').filter((i) => i.perso_id === perso.id), 'personnage supprimé', perso.nom);
     remove_('Personnages', [perso]);
     return etat_(moi);
   },
@@ -416,6 +420,7 @@ const ACTIONS = {
     const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
     if (!ev) fail_('Événement introuvable.');
     if (ev.statut === 'annule') fail_('Cet événement est annulé.');
+    if (!ROLES_STAFF.includes(moi.role) && finEvenement_(ev) < maintenantParis_()) fail_('Cet événement est terminé.');
     let persoId = req.persoId;
     if (!persoId && req.perso) persoId = creerOuMajPerso_(moi, req.perso).id;
     const perso = rows_('Personnages').find((p) => p.id === persoId && p.compte_id === moi.id);
@@ -467,11 +472,16 @@ const ACTIONS = {
       cree_le: existante ? existante.cree_le || existante.inscrit_le || '' : maintenant_(),
       ilvl: lireIlvl_(req.ilvl, existante),
     });
+    if (existante) {
+      const p0 = rows_('Personnages').find((p) => p.id === existante.perso_id) || {};
+      JOURNAL.details.avant = { perso: p0.nom || '', faction: p0.faction || '', statut: existante.statut, spe: existante.spe, role: existante.role };
+    }
     if (existante) update_('Inscriptions', existante._row, ligne);
     else insert_('Inscriptions', ligne);
     JOURNAL.inscription_id = ligne.id;
     JOURNAL.details.nouvelle = !existante;
     JOURNAL.details.perso = perso.nom;
+    JOURNAL.details.faction = perso.faction;
     JOURNAL.details.persoId = perso.id;
     return etat_(moi);
   },
@@ -537,15 +547,18 @@ const ACTIONS = {
     const ev = evenementDuLien_(req.lien);
     JOURNAL.evenement_lien = ev.id;
     const mien = inscriptionParCle_(ev, req.inscriptionId, req.cle);
-    if (mien) remove_('Inscriptions', [mien]);
+    if (mien) { JOURNAL.details.persos = [lireManuel_(mien).nom]; remove_('Inscriptions', [mien]); }
     return vueLien_(ev, req.mes);
   },
 
   desinscrire(req) {
     const moi = exigeCompte_(req);
     // inscriptionId : retire ce personnage seulement ; sinon tous les personnages du compte
-    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.evenement_id === req.evenementId && i.compte_id === moi.id &&
-      (!req.inscriptionId || i.id === req.inscriptionId)));
+    const retirees = rows_('Inscriptions').filter((i) => i.evenement_id === req.evenementId && i.compte_id === moi.id &&
+      (!req.inscriptionId || i.id === req.inscriptionId));
+    const persos = rows_('Personnages');
+    JOURNAL.details.persos = retirees.map((i) => (persos.find((p) => p.id === i.perso_id) || {}).nom || '?');
+    remove_('Inscriptions', retirees);
     return etat_(moi);
   },
 
@@ -600,10 +613,13 @@ const ACTIONS = {
   },
 
   reinitialiserMotDePasse(req) {
-    const moi = exigeRole_(req, ['admin']);
+    const moi = exigeRole_(req, ROLES_STAFF);
     if (req.compteId === moi.id) fail_('Utilise « Changer mon mot de passe » pour ton propre compte.');
     const cible = rows_('Comptes').find((c) => c.id === req.compteId);
     if (!cible) fail_('Compte introuvable.');
+    if (moi.role === 'moderateur' && ROLES_STAFF.includes(cible.role)) fail_('Un modérateur ne peut pas réinitialiser le mot de passe d\'un modérateur ou de l\'administrateur.');
+    JOURNAL.details.cible = cible.nom;
+    JOURNAL.details.cibleId = cible.id;
     const mdp = mdpTemporaire_();
     definirMdp_(cible, mdp);
     update_('Comptes', cible._row, cible);
@@ -617,10 +633,106 @@ const ACTIONS = {
     if (req.compteId === moi.id) fail_('Tu ne peux pas supprimer ton propre compte.');
     const cible = rows_('Comptes').find((c) => c.id === req.compteId);
     if (!cible) fail_('Compte introuvable.');
-    remove_('Inscriptions', rows_('Inscriptions').filter((i) => i.compte_id === cible.id));
-    remove_('Personnages', rows_('Personnages').filter((p) => p.compte_id === cible.id));
-    remove_('Sessions', rows_('Sessions').filter((x) => x.compte_id === cible.id));
-    remove_('Comptes', [cible]);
+    effacerCompte_(cible);
+    return etat_(moi);
+  },
+
+  // Suppression de son propre compte : définitive, tout est effacé (RGPD)
+  supprimerMonCompte(req) {
+    const moi = exigeCompte_(req);
+    if (!verifierMdp_(moi, String(req.motDePasse || ''))) fail_('Mot de passe incorrect.');
+    if (moi.role === 'admin' && rows_('Comptes').filter((c) => c.role === 'admin').length < 2) {
+      fail_('Tu es le seul administrateur : nomme d\'abord un autre administrateur avant de supprimer ton compte.');
+    }
+    JOURNAL.ignorer = true; // aucune trace de l'auteur
+    effacerCompte_(moi);
+    return { events: [], me: null, site: parametresSite_(), compteSupprime: true };
+  },
+
+  // Journal détaillé d'un événement (organisateur de l'événement, modérateurs, administrateur)
+  journalEvenement(req) {
+    const moi = exigeCompte_(req);
+    const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    if (!ev) fail_('Événement introuvable.');
+    exigeGestion_(moi, ev);
+    const insc = {};
+    rows_('Inscriptions').filter((i) => i.evenement_id === ev.id).forEach((i) => { insc[i.id] = i; });
+    const journal = rows_('Journal').filter((j) => j.evenement_id === ev.id).map((j) => {
+      const d = lireDetails_(j);
+      return { quand: j.quand, acteur: j.acteur || '', action: j.action, texte: texteActivite_(j, d, true), d: d };
+    }).filter((x) => x.texte).reverse();
+    // dates d'inscription des inscrits actuels
+    const persos = {};
+    rows_('Personnages').forEach((p) => { persos[p.id] = p; });
+    const inscrits = Object.keys(insc).map((id) => {
+      const i = insc[id];
+      const m = i.joueur_manuel ? lireManuel_(i) : null;
+      return { perso: m ? m.nom : (persos[i.perso_id] || {}).nom || '?', creeLe: i.cree_le || i.inscrit_le || '', majLe: i.maj_le || '', statut: i.statut,
+        origine: m ? (m.via === 'lien' ? 'lien unique' : 'ajout manuel') : 'compte' };
+    }).sort((a, b) => String(a.creeLe).localeCompare(String(b.creeLe)));
+    return { journal: journal, inscrits: inscrits };
+  },
+
+  // Petit fil d'activité public sous l'événement
+  activiteEvenement(req) {
+    let ev, moi = null;
+    if (req.lien) ev = evenementDuLien_(req.lien);
+    else {
+      moi = exigeCompte_(req);
+      ev = rows_('Evenements').find((e) => e.id === req.evenementId);
+    }
+    if (!ev) fail_('Événement introuvable.');
+    if (estMasque_(ev, moi)) return { activite: [] };
+    const activite = rows_('Journal').filter((j) => j.evenement_id === ev.id).map((j) => ({ quand: j.quand, texte: texteActivite_(j, lireDetails_(j), false) }))
+      .filter((x) => x.texte).reverse().slice(0, 25);
+    return { activite: activite };
+  },
+
+  // ---- Événements globaux (modérateurs / administrateur) ----
+  sauverGlobal(req) {
+    const moi = exigeRole_(req, ROLES_STAFF);
+    const g = req.global || {};
+    const debut = String(g.start || ''), fin = String(g.end || '');
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(debut) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(fin)) fail_('Dates de début et de fin invalides.');
+    if (fin <= debut) fail_('La fin doit être après le début.');
+    if (fin < maintenantParis_()) fail_('La date de fin est déjà passée.');
+    const url = String(g.url || '').trim();
+    if (url && !/^https?:\/\/\S+$/i.test(url)) fail_('Le lien doit commencer par https://');
+    const image = String(g.image || '');
+    if (image && !/^data:image\/(jpeg|png|webp|gif);base64,/.test(image) && !/^https?:\/\/\S+$/i.test(image)) fail_('Image invalide.');
+    if (image.length > 48000) fail_('Image trop lourde : choisis une image plus petite.');
+    const ligne = {
+      titre: texte_(g.title, 'Titre', 1, 80), debut: debut, fin: fin, url: url, image: image,
+    };
+    const existant = g.id ? rows_('Globaux').find((x) => x.id === g.id) : null;
+    if (g.id && !existant) fail_('Événement global introuvable.');
+    if (existant) update_('Globaux', existant._row, Object.assign({}, existant, ligne));
+    else insert_('Globaux', Object.assign(ligne, { id: newId_('g_'), cree_par: moi.id, cree_le: maintenant_() }));
+    JOURNAL.details.titre = ligne.titre;
+    return etat_(moi);
+  },
+
+  supprimerGlobal(req) {
+    const moi = exigeRole_(req, ROLES_STAFF);
+    const g = rows_('Globaux').find((x) => x.id === req.id);
+    if (g) { JOURNAL.details.titre = g.titre; remove_('Globaux', [g]); }
+    return etat_(moi);
+  },
+
+  // Préférences d'affichage / accessibilité du compte
+  sauverPreferences(req) {
+    const moi = exigeCompte_(req);
+    const p = req.preferences || {};
+    const prefs = {
+      theme: ['sombre', 'clair', 'systeme'].indexOf(p.theme) >= 0 ? p.theme : 'sombre',
+      taille: ['petite', 'normale', 'grande', 'tres-grande'].indexOf(p.taille) >= 0 ? p.taille : 'normale',
+      daltonien: ['aucun', 'protanopie', 'deuteranopie', 'tritanopie'].indexOf(p.daltonien) >= 0 ? p.daltonien : 'aucun',
+      contraste: !!p.contraste,
+      animations: p.animations === false ? false : true,
+    };
+    moi.preferences = JSON.stringify(prefs);
+    update_('Comptes', moi._row, moi);
+    JOURNAL.ignorer = true;
     return etat_(moi);
   },
 
@@ -630,6 +742,7 @@ const ACTIONS = {
     if (!ins) fail_('Inscription introuvable.');
     exigeGestion_(moi, rows_('Evenements').find((e) => e.id === ins.evenement_id) || {});
     JOURNAL.evenement_id = ins.evenement_id;
+    JOURNAL.details.perso = ins.joueur_manuel ? lireManuel_(ins).nom : ((rows_('Personnages').find((p) => p.id === ins.perso_id) || {}).nom || '?');
     if (req.retirer) {
       remove_('Inscriptions', [ins]);
     } else {
@@ -866,6 +979,7 @@ function etat_(moi) {
       nom: moi.nom,
       role: moi.role,
       characters: persos.filter((p) => p.compte_id === moi.id).map(persoPublic_),
+      preferences: lirePreferences_(moi),
     };
     if (ROLES_STAFF.includes(moi.role)) {
       comptes = tousComptes.map((c) => ({
@@ -878,7 +992,7 @@ function etat_(moi) {
       }));
     }
   }
-  const res = { events: evenements, me: me, site: parametresSite_(), catalogue: catalogue_().map(categoriePublique_) };
+  const res = { events: evenements, me: me, site: parametresSite_(), catalogue: catalogue_().map(categoriePublique_), globals: globauxPublics_(ROLES_STAFF.includes(moi.role)) };
   if (comptes) res.comptes = comptes;
   if (ROLES_STAFF.includes(moi.role)) res.codeInvitation = codeInvitation_();
   return res;
@@ -887,6 +1001,13 @@ function etat_(moi) {
 // Un événement tel qu'un membre le voit (ctx.moi null = visiteur du lien unique ; ctx.mesLien = ses inscriptions).
 function vueEvenement_(e, ctx) {
   const moi = ctx.moi;
+  if (!ctx.brut && estMasque_(e, moi)) {
+    return {
+      id: e.id, title: e.titre, type: e.type, date: e.date, time: e.heure, endTime: e.heure_fin || '', endDate: finEvenement_(e).slice(0, 10),
+      cap: 0, ilvl: 0, desc: '', zone: e.zone || '', faction: e.faction || '', difficulty: e.difficulte || '',
+      organizer: ctx.nomCompte[e.cree_par] || '', cancelled: e.statut === 'annule', ended: true, hidden: true, canEdit: false, link: '', signups: [],
+    };
+  }
   return {
     id: e.id,
     title: e.titre,
@@ -897,6 +1018,8 @@ function vueEvenement_(e, ctx) {
     date: e.date,
     time: e.heure,
     endTime: e.heure_fin || '',
+    endDate: finEvenement_(e).slice(0, 10),
+    ended: finEvenement_(e) < maintenantParis_(),
     cap: Number(e.places) || 0,
     ilvl: Number(e.ilvl) || 0,
     desc: e.description,
@@ -1052,12 +1175,167 @@ function ecrireManuel_(ev, existante, d) {
     cree_le: existante ? existante.cree_le || existante.inscrit_le || '' : maintenant_(),
     ilvl: d.ilvl,
   });
+  if (existante) {
+    const m0 = lireManuel_(existante);
+    JOURNAL.details.avant = { perso: m0.nom, faction: m0.faction, statut: existante.statut, spe: existante.spe, role: existante.role };
+  }
+  JOURNAL.details.faction = d.joueur.faction;
   if (existante) update_('Inscriptions', existante._row, ligne);
   else insert_('Inscriptions', ligne);
   JOURNAL.inscription_id = ligne.id;
   JOURNAL.evenement_id = ev.id;
   JOURNAL.details.nouvelle = !existante;
   return ligne;
+}
+
+// ───────── Fin d'événement / visibilité ─────────
+function maintenantParis_() {
+  return Utilities.formatDate(new Date(), 'Europe/Paris', "yyyy-MM-dd'T'HH:mm");
+}
+function plusJours_(iso, n) {
+  const d = new Date(iso + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+// Fin effective « yyyy-MM-ddTHH:mm » : date de fin + heure de fin ; sans date de fin, une heure de fin
+// plus tôt que le début veut dire le lendemain ; sans heure de fin, fin de journée.
+function finEvenement_(e) {
+  if (e.date_fin) return e.date_fin + 'T' + (e.heure_fin || '23:59');
+  if (e.heure_fin) return (e.heure_fin < e.heure ? plusJours_(e.date, 1) : e.date) + 'T' + e.heure_fin;
+  return e.date + 'T23:59';
+}
+// Un événement terminé n'est plus consultable par les membres et organisateurs (ni via le lien).
+// L'organisateur de l'événement garde l'accès 24 h après la fin, pour le pointage.
+function estMasque_(e, moi) {
+  const fin = finEvenement_(e);
+  const maintenant = maintenantParis_();
+  if (fin >= maintenant) return false;
+  if (moi && ROLES_STAFF.includes(moi.role)) return false;
+  if (moi && e.cree_par === moi.id) {
+    const d = new Date(fin + ':00Z');
+    d.setUTCHours(d.getUTCHours() + 24);
+    if (d.toISOString().slice(0, 16) >= maintenant) return false;
+  }
+  return true;
+}
+
+// ───────── RGPD : effacement complet d'un compte ─────────
+function effacerCompte_(cible) {
+  const persos = rows_('Personnages').filter((p) => p.compte_id === cible.id);
+  const persoIds = persos.map((p) => p.id);
+  const inscriptions = rows_('Inscriptions').filter((i) => i.compte_id === cible.id);
+  const insIds = inscriptions.map((i) => i.id);
+  // les places libérées sont signalées sans nommer la personne
+  retirerAvecJournal_(inscriptions, 'suppression d\'un compte', '');
+  remove_('Personnages', persos);
+  remove_('Sessions', rows_('Sessions').filter((x) => x.compte_id === cible.id));
+  // journal : on efface tout ce qui concerne la personne (ses actions, ses inscriptions, ses personnages)
+  remove_('Journal', rows_('Journal').filter((j) => {
+    if (j.compte_id === cible.id) return true;
+    if (j.inscription_id && insIds.indexOf(j.inscription_id) >= 0) return true;
+    const d = lireDetails_(j);
+    return d.cibleId === cible.id || (d.persoId && persoIds.indexOf(d.persoId) >= 0) ||
+      (d.nom && String(d.nom).toLowerCase() === String(cible.nom).toLowerCase());
+  }));
+  remove_('Visites', rows_('Visites').filter((v) => v.compte_id === cible.id));
+  // ses événements restent (d'autres y sont inscrits) mais ne sont plus rattachés à lui
+  rows_('Evenements').filter((e) => e.cree_par === cible.id).forEach((e) => update_('Evenements', e._row, Object.assign({}, e, { cree_par: '' })));
+  rows_('Globaux').filter((g) => g.cree_par === cible.id).forEach((g) => update_('Globaux', g._row, Object.assign({}, g, { cree_par: '' })));
+  rows_('Inscriptions').filter((i) => i.joueur_manuel && lireManuel_(i).ajoute_par === cible.id).forEach((i) => {
+    const m = lireManuel_(i); m.ajoute_par = '';
+    update_('Inscriptions', i._row, Object.assign({}, i, { joueur_manuel: JSON.stringify(m) }));
+  });
+  remove_('Comptes', [rows_('Comptes').find((c) => c.id === cible.id)].filter(Boolean));
+}
+
+// Retire des inscriptions en notant, par événement, « une place s'est libérée » et les promotions de remplaçants
+function retirerAvecJournal_(inscriptions, cause, perso) {
+  const parEv = {};
+  inscriptions.forEach((i) => { (parEv[i.evenement_id] = parEv[i.evenement_id] || []).push(i); });
+  Object.keys(parEv).forEach((evId) => {
+    let avant = null;
+    try { avant = etatRemplacants_(evId); } catch (e) { avant = null; }
+    remove_('Inscriptions', parEv[evId]);
+    const titulaires = parEv[evId].filter((i) => i.statut !== 'absent').length;
+    insert_('Journal', { id: newId_('j_'), quand: maintenantIso_(), sid: '', compte_id: '', acteur: 'automatique', action: 'place_liberee',
+      evenement_id: evId, inscription_id: '', details: JSON.stringify({ cause: cause, perso: perso || '', places: titulaires }) });
+    JOURNAL.cause = cause;
+    if (avant) { try { journaliserRemplacants_({}, avant); } catch (e) { /* rien */ } }
+    JOURNAL.cause = '';
+  });
+}
+function maintenantIso_() { return maintenant_(); }
+
+function lireDetails_(j) {
+  try { return JSON.parse(j.details || '{}'); } catch (e) { return {}; }
+}
+
+const STATUT_FR = { confirmed: 'Présent', tentative: 'Incertain', absent: 'Absent' };
+const ROLE_JEU_FR = { tank: 'tank', heal: 'soigneur', dps: 'DPS' };
+
+// Texte lisible d'une ligne de journal (detaille = vue organisateur / staff, avec l'auteur des actions)
+function texteActivite_(j, d, detaille) {
+  const a = j.action;
+  const qui = d.perso || '';
+  const par = detaille && j.acteur && j.acteur !== 'automatique' ? ' (par ' + j.acteur + ')' : '';
+  if (a === 'creerEvenement') return 'Événement créé' + par;
+  if (a === 'modifierEvenement') {
+    if (d.reporte) return 'Événement reporté : ' + d.avant + ' → ' + d.apres + par;
+    if (d.places) return 'Nombre de places modifié : ' + d.places + par;
+    return detaille ? 'Événement modifié' + par : '';
+  }
+  if (a === 'annulerEvenement') return (d.annule ? 'Événement annulé' : 'Événement rétabli') + par;
+  if (a === 'inscrire' || a === 'ajouterJoueurManuel' || a === 'inscrireParLien') {
+    const via = a === 'ajouterJoueurManuel' ? ' (ajouté par l\'organisateur)' : a === 'inscrireParLien' ? ' (via le lien)' : '';
+    if (d.nouvelle) return qui + ' s\'est inscrit' + (d.role ? ' en ' + (ROLE_JEU_FR[d.role] || d.role) : '') + (d.statut && d.statut !== 'confirmed' ? ' — ' + STATUT_FR[d.statut] : '') + via + par;
+    const av = d.avant || {};
+    const morceaux = [];
+    if (av.perso && av.perso !== qui) morceaux.push(av.perso + ' a été remplacé par ' + qui);
+    if (av.faction && d.faction && av.faction !== d.faction) morceaux.push(qui + ' a changé de faction (' + av.faction + ' → ' + d.faction + ')');
+    if (av.statut && d.statut && av.statut !== d.statut) morceaux.push(qui + ' est passé ' + STATUT_FR[d.statut] + ' (avant : ' + STATUT_FR[av.statut] + ')');
+    if (av.role && d.role && av.role !== d.role) morceaux.push(qui + ' joue maintenant ' + (ROLE_JEU_FR[d.role] || d.role) + (d.spe ? ' (' + d.spe + ')' : ''));
+    else if (av.spe && d.spe && av.spe !== d.spe) morceaux.push(qui + ' a changé de spécialisation (' + d.spe + ')');
+    if (!morceaux.length) return detaille ? qui + ' a modifié son inscription' + par : '';
+    return morceaux.join(' · ') + par;
+  }
+  if (a === 'desinscrire' || a === 'desinscrireParLien') {
+    const noms = (d.persos || []).join(', ') || 'Un joueur';
+    return noms + ((d.persos || []).length > 1 ? ' se sont désinscrits' : ' s\'est désinscrit') + ' — place libérée' + par;
+  }
+  if (a === 'modifierInscription') {
+    if (d.retirer) return (qui || 'Un joueur') + ' a été retiré par l\'organisateur — place libérée' + par;
+    if (d.statut) return (qui || 'Un joueur') + ' est passé ' + STATUT_FR[d.statut] + ' (par l\'organisateur)' + par;
+    return '';
+  }
+  if (a === 'place_liberee') {
+    const n = Number(d.places) || 0;
+    return (n > 1 ? n + ' places se sont libérées' : 'Une place s\'est libérée') + ' (cause : ' + d.cause + (d.perso ? ', ' + d.perso : '') + ')';
+  }
+  if (a === 'promu') return (qui || 'Un remplaçant') + ' passe titulaire' + (d.cause ? ' (place libérée : ' + d.cause + ')' : ' (une place s\'est libérée)');
+  if (a === 'mis_remplacant') return (qui || 'Un joueur') + ' passe remplaçant';
+  if (a === 'placerGroupe') return detaille ? 'Déplacement de groupe' + (d.groupe ? ' → groupe ' + d.groupe : ' → automatique') + par : '';
+  if (a === 'reinitialiserGroupes') return detaille ? 'Groupes remis en automatique' + par : '';
+  if (a === 'pointer') return detaille ? 'Pointage' + (d.pointage ? ' : ' + d.pointage : d.finReelle ? ' : fin réelle ' + d.finReelle : '') + par : '';
+  if (a === 'genererLien') return detaille ? (d.desactiver ? 'Lien unique désactivé' : 'Lien unique généré') + par : '';
+  if (a.indexOf('erreur:') === 0) return detaille ? 'Erreur (' + a.slice(7) + ') : ' + (d.message || '') + par : '';
+  return '';
+}
+
+// ───────── Événements globaux ─────────
+function globauxPublics_(staff) {
+  const maintenant = maintenantParis_();
+  return rows_('Globaux').filter((g) => staff || g.fin >= maintenant).sort((a, b) => String(a.debut).localeCompare(String(b.debut)))
+    .map((g) => ({ id: g.id, title: g.titre, start: g.debut, end: g.fin, url: g.url, image: g.image, current: g.debut <= maintenant && g.fin >= maintenant, expired: g.fin < maintenant }));
+}
+function purgerGlobaux_() {
+  const maintenant = maintenantParis_();
+  const expires = rows_('Globaux').filter((g) => g.fin && g.fin < maintenant);
+  if (expires.length) remove_('Globaux', expires);
+}
+
+function lirePreferences_(c) {
+  try { return Object.assign({ theme: 'sombre', taille: 'normale', daltonien: 'aucun', contraste: false, animations: true }, JSON.parse(c.preferences || '{}')); }
+  catch (e) { return { theme: 'sombre', taille: 'normale', daltonien: 'aucun', contraste: false, animations: true }; }
 }
 
 function lireIlvl_(v, existante) {
@@ -1156,7 +1434,7 @@ function vueLien_(ev, mes) {
   const ctx = { moi: null, gestion: false, persoParId: persoParId, inscriptions: rows_('Inscriptions'), nomCompte: nomCompte, mesLien: mesLien };
   const event = vueEvenement_(ev, ctx);
   event.past = ev.date < aujourdhui_();
-  return { event: event, catalogue: catalogue_().map(categoriePublique_) };
+  return { event: event, catalogue: catalogue_().map(categoriePublique_), globals: globauxPublics_(false) };
 }
 
 function aujourdhui_() {
@@ -1210,6 +1488,11 @@ function lireEvenement_(d) {
   if (!/^\d{2}:\d{2}$/.test(heure)) fail_('Heure invalide.');
   const heureFin = String(d.endTime || '');
   if (heureFin && !/^\d{2}:\d{2}$/.test(heureFin)) fail_('Heure de fin invalide.');
+  let dateFin = String(d.endDate || '');
+  if (dateFin && !/^\d{4}-\d{2}-\d{2}$/.test(dateFin)) fail_('Date de fin invalide.');
+  if (dateFin && dateFin < date) fail_('La date de fin ne peut pas être avant la date de début.');
+  if (dateFin && dateFin === date) dateFin = '';
+  if (dateFin && heureFin === '') fail_('Indique l\'heure de fin pour un événement sur plusieurs jours.');
   const type = TYPES_EVENEMENT.includes(d.type) ? d.type : fail_('Type d\'événement invalide.');
   let places = Math.max(0, Math.min(40, Number(d.cap) || 0));
   let zone = '';
@@ -1241,6 +1524,7 @@ function lireEvenement_(d) {
     date: date,
     heure: heure,
     heure_fin: heureFin,
+    date_fin: dateFin,
     places: String(places),
     ilvl: String(Math.max(0, Math.min(999, Number(d.ilvl) || 0))),
     description: String(d.desc || '').slice(0, 400),

@@ -3,7 +3,8 @@
 // [clé, libellé, réservé à l'administrateur]
 const ADMIN_SECTIONS = [
   ["dashboard", "Tableau de bord", false],
-  ["comptes", "Comptes", true],
+  ["comptes", "Comptes", false],
+  ["globaux", "Événements globaux", false],
   ["inscriptions", "Inscriptions", false],
   ["code", "Code d'invitation", false],
   ["categories", "Catégories", true],
@@ -22,7 +23,8 @@ function AdminPanel(props) {
         )}
       </div>
       {section === "dashboard" && <AdminDashboard {...props} goTo={setSection} />}
-      {section === "comptes" && isAdmin && <AdminComptes {...props} />}
+      {section === "comptes" && <AdminComptes {...props} isAdmin={isAdmin} />}
+      {section === "globaux" && <AdminGlobaux {...props} />}
       {section === "inscriptions" && <AdminInscriptions {...props} />}
       {section === "code" && <AdminCode {...props} />}
       {section === "categories" && isAdmin && <AdminCategories {...props} />}
@@ -118,7 +120,7 @@ function StatTile({ label, value, sub, onClick }) {
 }
 
 // ---------- Comptes ----------
-function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccount }) {
+function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccount, isAdmin }) {
   const [err, setErr] = React.useState("");
   const [filtre, setFiltre] = React.useState("");
   const [open, setOpen] = React.useState(null);
@@ -134,7 +136,7 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
     try {const d = await onResetCode(c.id);setReset({ nom: c.nom, mdp: d.motDePasseTemporaire });} catch (ex) {setErr(ex.message);}
   }
   async function doDelete(c) {
-    if (!confirm("Supprimer définitivement le compte « " + c.nom + " », ses " + c.persos.length + " personnage(s) et ses " + c.inscriptions + " inscription(s) ? C'est irréversible.")) return;
+    if (!confirm("Supprimer définitivement le compte « " + c.nom + " » ? Ses " + c.persos.length + " personnage(s), ses " + c.inscriptions + " inscription(s) et tout son historique seront effacés (RGPD). C'est irréversible.")) return;
     setErr("");
     try {await onDeleteAccount(c.id);} catch (ex) {setErr(ex.message);}
   }
@@ -146,12 +148,11 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
         <span className="org-count">{comptes.length}</span>
         <input className="inp admin-filter" value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Rechercher un compte ou un personnage" />
       </div>
-      <p className="admin-help">
-        <strong>Organisateur</strong> (rôle par défaut) : s'inscrit et crée ses propres événements, qu'il est seul à pouvoir modifier.
-        <strong> Membre</strong> : peut seulement s'inscrire (pour retirer à quelqu'un le droit d'organiser).
-        <strong> Modérateur</strong> : gère tous les événements et leurs inscriptions, et le code d'invitation.
-        <strong> Administrateur</strong> : tout, y compris les comptes, les rôles et les paramètres.
-      </p>
+      <details className="roles-details">
+        <summary>Ce que peut faire chaque type de compte</summary>
+        <window.RolesTable />
+      </details>
+      {!isAdmin && <p className="admin-help">En tant que modérateur, tu peux réinitialiser le mot de passe des membres et des organisateurs. Les rôles et la suppression des comptes sont réservés à l'administrateur.</p>}
       {reset &&
       <div className="reset-box">
           <div>Mot de passe temporaire pour <strong>{reset.nom}</strong> : <code className="reset-code">{reset.mdp}</code></div>
@@ -179,14 +180,15 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
                 <span className="at-num">{c.inscriptions}</span>
                 <span className="at-date">{fmtDateFr(c.creeLe)}</span>
                 <span>
+                  {isAdmin ?
                   <select className="inp at-select" value={c.role} disabled={busy || self}
                   onChange={(e) => {setErr("");onSetRole(c.id, e.target.value).catch((ex) => setErr(ex.message));}}>
                     {Object.entries(window.ROLE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </select>
+                  </select> : <span className="at-role">{window.ROLE_LABELS[c.role] || c.role}</span>}
                 </span>
                 <span className="ac-actions">
-                  {!self && <button className="oi-btn" disabled={busy} onClick={() => doReset(c)} title="Réinitialiser le mot de passe">Mot de passe</button>}
-                  {!self && <button className="oi-btn danger" disabled={busy} onClick={() => doDelete(c)}>Suppr.</button>}
+                  {!self && (isAdmin || !["moderateur", "admin"].includes(c.role)) && <button className="oi-btn" disabled={busy} onClick={() => doReset(c)} title="Réinitialiser le mot de passe">Mot de passe</button>}
+                  {!self && isAdmin && <button className="oi-btn danger" disabled={busy} onClick={() => doDelete(c)}>Suppr.</button>}
                 </span>
               </div>
               {open === c.id &&
@@ -304,6 +306,117 @@ function AdminCode({ codeInvitation, busy, onSaveInviteCode }) {
         {err && <div className="form-err">{err}</div>}
         <button type="submit" className="btn-primary" disabled={busy || !code.trim()}>Enregistrer ce code</button>
       </form>
+    </div>);
+}
+
+// ---------- Événements globaux (modérateurs / administrateur) ----------
+// L'image est réduite dans le navigateur (≤ 480 px de large, JPEG) pour tenir dans une cellule du Google Sheet.
+function reduireImage(file) {
+  return new Promise((ok, ko) => {
+    const lecteur = new FileReader();
+    lecteur.onerror = () => ko(new Error("Impossible de lire l'image."));
+    lecteur.onload = () => {
+      const img = new Image();
+      img.onerror = () => ko(new Error("Ce fichier n'est pas une image valide."));
+      img.onload = () => {
+        let largeur = Math.min(480, img.width);
+        for (let essai = 0; essai < 8; essai++) {
+          const h = Math.round(img.height * largeur / img.width);
+          const c = document.createElement("canvas");
+          c.width = largeur;c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, largeur, h);
+          for (const q of [0.82, 0.7, 0.58, 0.46]) {
+            const url = c.toDataURL("image/jpeg", q);
+            if (url.length < 45000) return ok(url);
+          }
+          largeur = Math.round(largeur * 0.8);
+        }
+        ko(new Error("Image trop lourde, même réduite."));
+      };
+      img.src = lecteur.result;
+    };
+    lecteur.readAsDataURL(file);
+  });
+}
+const enLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") + "T" + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+
+function AdminGlobaux({ globals, busy, onSaveGlobal, onDeleteGlobal }) {
+  const vide = () => ({ title: "", start: enLocal(new Date()), end: enLocal(new Date(Date.now() + 7 * 86400000)), url: "", image: "" });
+  const [form, setForm] = React.useState(null);
+  const [err, setErr] = React.useState("");
+  const [msg, setMsg] = React.useState("");
+  const set = (p) => setForm((f) => ({ ...f, ...p }));
+  async function choisirImage(e) {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    setErr("");
+    try {set({ image: await reduireImage(f) });} catch (ex) {setErr(ex.message);}
+  }
+  async function save(e) {
+    e.preventDefault();
+    setErr("");setMsg("");
+    try {await onSaveGlobal(form);setMsg(form.id ? "Événement global modifié." : "Événement global ajouté.");setForm(null);} catch (ex) {setErr(ex.message);}
+  }
+  const liste = (globals || []).slice().sort((a, b) => a.start.localeCompare(b.start));
+  return (
+    <div className="settings">
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Événements globaux</h2>
+      <p className="admin-help">Affichés à tous dans l'encart « Événement global » en haut du site, en diaporama (Twitch Drops, annonces, événements en jeu…). Un clic sur l'image ouvre le lien de l'article. Ils sont supprimés automatiquement une fois la date de fin passée.</p>
+      {msg && <div className="form-ok">{msg}</div>}
+      {err && <div className="form-err">{err}</div>}
+      {form ?
+      <form className="cat-form" onSubmit={save}>
+          <label className="field">
+            <span className="field-label">Titre</span>
+            <input className="inp" value={form.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder="Ex : Twitch Drops — monture" autoFocus />
+          </label>
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Début</span>
+              <input className="inp" type="datetime-local" value={form.start} onChange={(e) => set({ start: e.target.value })} />
+            </label>
+            <label className="field">
+              <span className="field-label">Fin (suppression automatique après)</span>
+              <input className="inp" type="datetime-local" value={form.end} onChange={(e) => set({ end: e.target.value })} />
+            </label>
+          </div>
+          <label className="field">
+            <span className="field-label">Lien de l'article (ouvert au clic sur l'image)</span>
+            <input className="inp" value={form.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://…" />
+          </label>
+          <div className="field">
+            <span className="field-label">Image</span>
+            <div className="gl-image-row">
+              {form.image ? <img className="gl-preview" src={form.image} alt="" /> : <span className="gl-preview gb-noimg">★</span>}
+              <div className="gl-image-actions">
+                <input type="file" accept="image/*" onChange={choisirImage} />
+                <input className="inp" value={form.image.startsWith("data:") ? "" : form.image} onChange={(e) => set({ image: e.target.value.trim() })} placeholder="… ou adresse d'une image (https://…)" />
+                {form.image && <button type="button" className="oi-btn" onClick={() => set({ image: "" })}>Retirer l'image</button>}
+              </div>
+            </div>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="oi-btn" onClick={() => setForm(null)}>Annuler</button>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
+          </div>
+        </form> :
+      <button type="button" className="btn-primary cat-add" onClick={() => {setForm(vide());setErr("");setMsg("");}}>+ Ajouter un événement global</button>
+      }
+      {liste.length === 0 && <div className="org-empty">Aucun événement global en cours ou à venir.</div>}
+      {liste.map((g) =>
+      <div key={g.id} className={"cat-item gl-item" + (g.expired ? " hidden-cat" : "")}>
+          {g.image ? <img className="gl-thumb" src={g.image} alt="" /> : <span className="gl-thumb gb-noimg">★</span>}
+          <div className="cat-main">
+            <span className="cat-name">{g.title}</span>
+            <span className="cat-meta">{window.fmtGlobal(g.start)} → {window.fmtGlobal(g.end)}</span>
+            {g.current && <span className="cat-badge en-cours">en cours</span>}
+            {g.expired && <span className="cat-badge">terminé</span>}
+            {g.url && <a className="cat-meta" href={g.url} target="_blank" rel="noopener">lien ↗</a>}
+          </div>
+          <button type="button" className="oi-btn" onClick={() => {setForm({ id: g.id, title: g.title, start: g.start, end: g.end, url: g.url || "", image: g.image || "" });setErr("");setMsg("");}}>Modifier</button>
+          <button type="button" className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer « " + g.title + " » ?")) onDeleteGlobal(g.id).catch((ex) => setErr(ex.message));}}>Suppr.</button>
+        </div>
+      )}
     </div>);
 }
 
