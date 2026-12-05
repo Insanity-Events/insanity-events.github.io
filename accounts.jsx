@@ -21,6 +21,74 @@ function Modal({ title, onClose, children }) {
 
 }
 
+// Confirmation bloquante (remplace window.confirm) pour les actions définitives
+function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel, busy }) {
+  const [err, setErr] = React.useState("");
+  const [enCours, setEnCours] = React.useState(false);
+  async function ok() {
+    setErr("");setEnCours(true);
+    try {await onConfirm();} catch (ex) {setErr(ex.message);setEnCours(false);}
+  }
+  return (
+    <Modal title={title} onClose={onCancel}>
+      <div className="confirm-body" role="alertdialog" aria-live="assertive">
+        <div className="confirm-icon" aria-hidden="true">!</div>
+        <div className="confirm-text">{children}</div>
+      </div>
+      {err && <div className="form-err">{err}</div>}
+      <div className="modal-actions">
+        <button type="button" className="oi-btn" onClick={onCancel} autoFocus>Annuler</button>
+        <button type="button" className="btn-danger" disabled={busy || enCours} onClick={ok}>{enCours ? "Suppression…" : confirmLabel}</button>
+      </div>
+    </Modal>);
+}
+
+// « Soumettre un problème » : message à l'administrateur
+const CATEGORIES_PROBLEME = [["bug", "Bug / affichage"], ["inscription", "Inscription à un événement"], ["compte", "Compte / connexion"], ["suggestion", "Suggestion"], ["autre", "Autre"]];
+function ReportDialog({ onClose, onSend, contexte }) {
+  const [categorie, setCategorie] = React.useState("bug");
+  const [message, setMessage] = React.useState("");
+  const [err, setErr] = React.useState("");
+  const [envoi, setEnvoi] = React.useState(false);
+  const [ok, setOk] = React.useState(false);
+  async function envoyer(e) {
+    e.preventDefault();
+    setErr("");
+    if (message.trim().length < 10) return setErr("Décris le problème en quelques mots (10 caractères minimum).");
+    setEnvoi(true);
+    try {await onSend({ categorie, message: message.trim(), contexte });setOk(true);} catch (ex) {setErr(ex.message);} finally {setEnvoi(false);}
+  }
+  return (
+    <Modal title="Soumettre un problème" onClose={onClose}>
+      {ok ?
+      <>
+          <div className="form-ok">Merci ! Ton message a bien été transmis à l'administrateur.</div>
+          <div className="modal-actions"><button type="button" className="btn-primary" onClick={onClose}>Fermer</button></div>
+        </> :
+      <form onSubmit={envoyer}>
+          <p className="admin-help">Un bug, une inscription qui ne passe pas, une idée ? Ton message est envoyé à l'administrateur du site, avec ton nom de compte et la page où tu te trouves.</p>
+          <label className="field">
+            <span className="field-label">Type de problème</span>
+            <select className="inp" value={categorie} onChange={(e) => setCategorie(e.target.value)}>
+              {CATEGORIES_PROBLEME.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Description <span className="field-hint">({message.length} / 2 000)</span></span>
+            <textarea className="inp report-text" rows={7} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} autoFocus
+          placeholder="Explique ce qui se passe, ce que tu attendais et, si possible, comment reproduire le problème." />
+          </label>
+          {contexte && <div className="report-ctx">Page concernée : {contexte}</div>}
+          {err && <div className="form-err">{err}</div>}
+          <div className="modal-actions">
+            <button type="button" className="oi-btn" onClick={onClose}>Annuler</button>
+            <button type="submit" className="btn-report" disabled={envoi}>{envoi ? "Envoi…" : "Envoyer à l'administrateur"}</button>
+          </div>
+        </form>
+      }
+    </Modal>);
+}
+
 // ---- Création de compte / connexion ----
 const LS_HAS_ACCOUNT = "wow_has_account_v1";
 function hasHadAccount() {try {return !!localStorage.getItem(LS_HAS_ACCOUNT);} catch (e) {return false;}}
@@ -296,11 +364,12 @@ function AccountPageFrame({ title, onClose, children }) {
 function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd, onDeleteSelf, prefs, onSavePrefs, page }) {
   const [suppr, setSuppr] = React.useState(null); // {mdp, ok}
   const [supprErr, setSupprErr] = React.useState("");
-  async function supprimer(e) {
+  const [confirmSuppr, setConfirmSuppr] = React.useState(false);
+  function supprimer(e) {
     e.preventDefault();
     setSupprErr("");
     if (!suppr.ok) return setSupprErr("Coche la case pour confirmer.");
-    try {await onDeleteSelf(suppr.mdp);} catch (ex) {setSupprErr(ex.message);}
+    setConfirmSuppr(true);
   }
   const [edit, setEdit] = React.useState(null); // null | personnage en cours d'édition
   const [err, setErr] = React.useState("");
@@ -417,6 +486,14 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
           }
             </div>
         }
+          {confirmSuppr &&
+        <ConfirmDialog title="Supprimer ton compte ?" confirmLabel="Oui, supprimer définitivement" busy={busy}
+        onCancel={() => setConfirmSuppr(false)}
+        onConfirm={async () => {try {await onDeleteSelf(suppr.mdp);} catch (ex) {setConfirmSuppr(false);setSupprErr(ex.message);}}}>
+              <p><strong>Cette suppression est définitive et irréversible.</strong></p>
+              <p>Ton compte « {me.nom} », tes {me.characters.length} personnage{me.characters.length > 1 ? "s" : ""}, toutes tes inscriptions et tout ton historique seront effacés de la base de données. Rien ne pourra être récupéré.</p>
+            </ConfirmDialog>
+        }
 
           {onSavePrefs &&
         <>
@@ -435,4 +512,4 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
 
 }
 
-Object.assign(window, { RolesTable, A11yOptions, RealmField, Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });
+Object.assign(window, { ConfirmDialog, ReportDialog, RolesTable, A11yOptions, RealmField, Modal, AuthBox, CharacterFields, SpecPicker, validateCharacter, emptyCharacter, AccountModal, ROLE_LABELS, markHasAccount });

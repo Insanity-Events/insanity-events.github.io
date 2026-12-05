@@ -1073,7 +1073,6 @@ function GlobalBanner({ items, onOpen }) {
       <div className="gb-slide" key={g.id} onClick={ouvrir}>
         {g.image ? <img className="gb-img" src={g.image} alt="" /> : <span className="gb-img gb-noimg">★</span>}
         <span className="gb-text">
-          <span className="gb-tag">Événement global</span>
           <span className="gb-title">{g.title}</span>
           <span className="gb-when">{quand}</span>
         </span>

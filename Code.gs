@@ -31,6 +31,7 @@ const TABLES = {
   Visites: ['quand', 'sid', 'page', 'appareil', 'compte_id'],
   // Événements globaux (bandeau défilant en haut du site) : Twitch Drops, annonces…
   Globaux: ['id', 'titre', 'debut', 'fin', 'url', 'image', 'cree_par', 'cree_le', 'texte'],
+  Signalements: ['id', 'quand', 'compte_id', 'auteur', 'categorie', 'message', 'contexte', 'statut', 'traite_le'],
 };
 
 const PARAMETRES_DEFAUT = {
@@ -729,6 +730,36 @@ const ACTIONS = {
     return etat_(moi);
   },
 
+  // « Soumettre un problème » : message envoyé à l'administrateur
+  signalerProbleme(req) {
+    const moi = exigeCompte_(req);
+    const cats = ['bug', 'inscription', 'compte', 'suggestion', 'autre'];
+    const categorie = cats.indexOf(req.categorie) >= 0 ? req.categorie : 'autre';
+    const message = String(req.message || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim();
+    if (message.length < 10) fail_('Décris le problème en quelques mots (10 caractères minimum).');
+    if (message.length > 2000) fail_('Message trop long (2 000 caractères maximum).');
+    const ilYaUneHeure = new Date(Date.now() - 3600 * 1000).toISOString();
+    if (rows_('Signalements').filter((x) => x.compte_id === moi.id && x.quand >= ilYaUneHeure).length >= 5) fail_('Tu as déjà envoyé plusieurs signalements cette dernière heure. Réessaie plus tard.');
+    insert_('Signalements', {
+      id: newId_('s_'), quand: maintenant_(), compte_id: moi.id, auteur: moi.nom, categorie: categorie,
+      message: message, contexte: String(req.contexte || '').slice(0, 200), statut: 'ouvert', traite_le: '',
+    });
+    JOURNAL.details.categorie = categorie;
+    return Object.assign({ envoye: true }, etat_(moi));
+  },
+
+  traiterSignalement(req) {
+    const moi = exigeRole_(req, ['admin']);
+    const x = rows_('Signalements').find((r) => r.id === req.id);
+    if (!x) fail_('Signalement introuvable.');
+    if (req.supprimer) remove_('Signalements', [x]);
+    else {
+      const resolu = !!req.resolu;
+      update_('Signalements', x._row, Object.assign({}, x, { statut: resolu ? 'resolu' : 'ouvert', traite_le: resolu ? maintenant_() : '' }));
+    }
+    return etat_(moi);
+  },
+
   supprimerGlobal(req) {
     const moi = exigeRole_(req, ROLES_STAFF);
     const g = rows_('Globaux').find((x) => x.id === req.id);
@@ -1013,6 +1044,11 @@ function etat_(moi) {
   const res = { events: evenements, me: me, site: parametresSite_(), catalogue: catalogue_().map(categoriePublique_), globals: globauxPublics_(ROLES_STAFF.includes(moi.role)) };
   if (comptes) res.comptes = comptes;
   if (ROLES_STAFF.includes(moi.role)) res.codeInvitation = codeInvitation_();
+  if (moi.role === 'admin') {
+    res.signalements = rows_('Signalements').sort((a, b) => String(b.quand).localeCompare(String(a.quand))).map((x) => ({
+      id: x.id, quand: x.quand, auteur: x.auteur, compteId: x.compte_id, categorie: x.categorie, message: x.message, contexte: x.contexte, statut: x.statut || 'ouvert', traiteLe: x.traite_le,
+    }));
+  }
   return res;
 }
 
@@ -1258,6 +1294,7 @@ function effacerCompte_(cible) {
       (d.nom && String(d.nom).toLowerCase() === String(cible.nom).toLowerCase());
   }));
   remove_('Visites', rows_('Visites').filter((v) => v.compte_id === cible.id));
+  remove_('Signalements', rows_('Signalements').filter((x) => x.compte_id === cible.id));
   // ses événements restent (d'autres y sont inscrits) mais ne sont plus rattachés à lui
   rows_('Evenements').filter((e) => e.cree_par === cible.id).forEach((e) => update_('Evenements', e._row, Object.assign({}, e, { cree_par: '' })));
   rows_('Globaux').filter((g) => g.cree_par === cible.id).forEach((g) => update_('Globaux', g._row, Object.assign({}, g, { cree_par: '' })));

@@ -3,6 +3,7 @@
 // [clé, libellé, réservé à l'administrateur]
 const ADMIN_SECTIONS = [
   ["dashboard", "Tableau de bord", false],
+  ["signalements", "Signalements", true],
   ["comptes", "Comptes", false],
   ["globaux", "Événements globaux", false],
   ["inscriptions", "Inscriptions", false],
@@ -15,17 +16,26 @@ function AdminPanel(props) {
   const [section, setSection] = React.useState("dashboard");
   const isAdmin = props.me.role === "admin";
   const sections = ADMIN_SECTIONS.filter(([, , adminOnly]) => isAdmin || !adminOnly);
+  const ouverts = (props.signalements || []).filter((x) => x.statut !== "resolu").length;
   return (
     <div className="admin">
       <div className="admin-tabs">
         {sections.map(([k, l]) =>
-        <button key={k} className={"admin-tab" + (section === k ? " on" : "")} onClick={() => setSection(k)}>{l}</button>
+        <button key={k} className={"admin-tab" + (section === k ? " on" : "")} onClick={() => setSection(k)}>{l}
+            {k === "signalements" && ouverts > 0 && <span className="count-badge" aria-label={ouverts + " non traité(s)"}>{ouverts}</span>}
+          </button>
         )}
         {isAdmin && props.onSimulate && <button className={"admin-tab" + (section === "simulation" ? " on" : "")} onClick={() => setSection("simulation")}>Simuler un rôle</button>}
         {props.onOpenAccount && <button className="admin-tab admin-tab-account" onClick={props.onOpenAccount}>Mon compte →</button>}
       </div>
       {section === "simulation" && isAdmin && <AdminSimulation onSimulate={props.onSimulate} />}
+      {section === "dashboard" && isAdmin && ouverts > 0 &&
+      <button type="button" className="signal-notice" onClick={() => setSection("signalements")}>
+          <strong>{ouverts} problème{ouverts > 1 ? "s" : ""} signalé{ouverts > 1 ? "s" : ""}</strong> en attente de traitement — voir les signalements →
+        </button>
+      }
       {section === "dashboard" && <AdminDashboard {...props} goTo={setSection} />}
+      {section === "signalements" && isAdmin && <AdminSignalements {...props} />}
       {section === "comptes" && <AdminComptes {...props} isAdmin={isAdmin} />}
       {section === "globaux" && <AdminGlobaux {...props} />}
       {section === "inscriptions" && <AdminInscriptions {...props} />}
@@ -128,6 +138,7 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
   const [filtre, setFiltre] = React.useState("");
   const [open, setOpen] = React.useState(null);
   const [reset, setReset] = React.useState(null); // {nom, mdp}
+  const [aSupprimer, setASupprimer] = React.useState(null); // compte en attente de confirmation
 
   const liste = comptes.
   filter((c) => !filtre || (c.nom + " " + c.persos.map((p) => p.name).join(" ")).toLowerCase().includes(filtre.toLowerCase())).
@@ -138,14 +149,18 @@ function AdminComptes({ me, comptes, busy, onSetRole, onResetCode, onDeleteAccou
     setErr("");
     try {const d = await onResetCode(c.id);setReset({ nom: c.nom, mdp: d.motDePasseTemporaire });} catch (ex) {setErr(ex.message);}
   }
-  async function doDelete(c) {
-    if (!confirm("Supprimer définitivement le compte « " + c.nom + " » ? Ses " + c.persos.length + " personnage(s), ses " + c.inscriptions + " inscription(s) et tout son historique seront effacés (RGPD). C'est irréversible.")) return;
-    setErr("");
-    try {await onDeleteAccount(c.id);} catch (ex) {setErr(ex.message);}
-  }
+  function doDelete(c) {setErr("");setASupprimer(c);}
 
   return (
     <div>
+      {aSupprimer &&
+      <window.ConfirmDialog title={"Supprimer le compte « " + aSupprimer.nom + " » ?"} confirmLabel="Oui, supprimer définitivement" busy={busy}
+      onCancel={() => setASupprimer(null)}
+      onConfirm={async () => {await onDeleteAccount(aSupprimer.id);setASupprimer(null);}}>
+          <p><strong>Cette suppression est définitive et irréversible.</strong></p>
+          <p>Ses {aSupprimer.persos.length} personnage(s), ses {aSupprimer.inscriptions} inscription(s) et tout son historique seront effacés de la base de données (RGPD). Les places qu'il occupait seront libérées.</p>
+        </window.ConfirmDialog>
+      }
       <div className="org-list-head">
         <h2 className="panel-title" style={{ margin: 0, fontFamily: "\"Hanken Grotesk\"" }}>Comptes et droits d'accès</h2>
         <span className="org-count">{comptes.length}</span>
@@ -425,6 +440,58 @@ function AdminGlobaux({ globals, busy, onSaveGlobal, onDeleteGlobal }) {
           <button type="button" className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer « " + g.title + " » ?")) onDeleteGlobal(g.id).catch((ex) => setErr(ex.message));}}>Suppr.</button>
         </div>
       )}
+    </div>);
+}
+
+// ---------- Signalements (« Soumettre un problème ») ----------
+const CATEGORIES_SIGNALEMENT = { bug: "Bug / affichage", inscription: "Inscription à un événement", compte: "Compte / connexion", suggestion: "Suggestion", autre: "Autre" };
+
+function AdminSignalements({ signalements, busy, onTreatReport }) {
+  const [filtre, setFiltre] = React.useState("ouverts");
+  const [err, setErr] = React.useState("");
+  const [aSupprimer, setASupprimer] = React.useState(null);
+  const tous = signalements || [];
+  const liste = tous.filter((x) => filtre === "tous" || (filtre === "ouverts" ? x.statut !== "resolu" : x.statut === "resolu"));
+  const run = (p) => {setErr("");return p.catch((ex) => setErr(ex.message));};
+  return (
+    <div>
+      <div className="org-list-head">
+        <h2 className="panel-title" style={{ margin: 0, fontFamily: "\"Hanken Grotesk\"" }}>Problèmes signalés</h2>
+        <div className="seg org-filter">
+          {[["ouverts", "À traiter"], ["resolus", "Résolus"], ["tous", "Tous"]].map(([k, l]) =>
+          <button key={k} type="button" className={"seg-btn" + (filtre === k ? " on" : "")} onClick={() => setFiltre(k)}>{l} ({k === "tous" ? tous.length : tous.filter((x) => k === "ouverts" ? x.statut !== "resolu" : x.statut === "resolu").length})</button>
+          )}
+        </div>
+      </div>
+      <p className="admin-help">Messages envoyés par les membres avec le bouton « Soumettre un problème ». Ils sont effacés avec le compte de leur auteur (RGPD).</p>
+      {err && <div className="form-err">{err}</div>}
+      {liste.length === 0 && <div className="org-empty">{filtre === "ouverts" ? "Aucun problème en attente." : "Aucun signalement."}</div>}
+      <div className="signal-list">
+        {liste.map((x) =>
+        <div key={x.id} className={"signal-item" + (x.statut === "resolu" ? " resolu" : "")}>
+            <div className="signal-head">
+              <span className="cat-badge">{CATEGORIES_SIGNALEMENT[x.categorie] || x.categorie}</span>
+              <strong>{x.auteur}</strong>
+              <span className="signal-when">{fmtDateFr(x.quand)} · {new Date(x.quand).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
+              {x.statut === "resolu" && <span className="cat-badge en-cours">résolu</span>}
+            </div>
+            {x.contexte && <div className="signal-ctx">Page : {x.contexte}</div>}
+            <div className="signal-msg">{x.message}</div>
+            <div className="signal-actions">
+              {x.statut === "resolu" ?
+            <button type="button" className="oi-btn" disabled={busy} onClick={() => run(onTreatReport({ id: x.id, resolu: false }))}>Rouvrir</button> :
+            <button type="button" className="oi-btn" disabled={busy} onClick={() => run(onTreatReport({ id: x.id, resolu: true }))}>Marquer comme résolu</button>}
+              <button type="button" className="oi-btn danger" disabled={busy} onClick={() => setASupprimer(x)}>Suppr.</button>
+            </div>
+          </div>
+        )}
+      </div>
+      {aSupprimer &&
+      <window.ConfirmDialog title="Supprimer ce signalement ?" confirmLabel="Supprimer" busy={busy} onCancel={() => setASupprimer(null)}
+      onConfirm={async () => {await onTreatReport({ id: aSupprimer.id, supprimer: true });setASupprimer(null);}}>
+          <p>Le message de {aSupprimer.auteur} sera effacé définitivement.</p>
+        </window.ConfirmDialog>
+      }
     </div>);
 }
 

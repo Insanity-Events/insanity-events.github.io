@@ -680,6 +680,76 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 .article-body a{color:var(--gold);}
 .article-empty{color:var(--muted);font-style:italic;}
 .article-src{display:inline-flex;width:auto;margin-top:10px;padding-left:20px;padding-right:20px;text-decoration:none;}
+
+/* v21 : alignements, menu des statistiques, signalements, confirmations */
+/* le contenu du bandeau s'aligne sur la largeur des pages (1640 px max, marge 34 px) */
+.topbar{padding-left:max(34px, calc((100% - 1640px) / 2 + 34px));padding-right:max(34px, calc((100% - 1640px) / 2 + 34px));}
+.organizer-main > .admin,.organizer-main > .staff-stats{max-width:none;}
+/* statistiques : menu à gauche */
+.sb-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:22px;align-items:start;}
+.sb-side{position:sticky;top:16px;display:flex;flex-direction:column;gap:14px;background:var(--surface);border:1px solid var(--border);border-radius:calc(var(--radius) + 2px);padding:14px 10px;}
+.sb-side-group{display:flex;flex-direction:column;gap:2px;}
+.sb-side-label{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 10px 4px;}
+.sb-side .sb-tab{display:block;width:100%;text-align:left;border-radius:8px;border-color:transparent;background:transparent;padding:7px 10px;}
+.sb-side .sb-tab:hover{background:var(--surface2);}
+.sb-side .sb-tab.on{border-color:color-mix(in srgb,var(--gold) 55%,transparent);}
+.sb-main{min-width:0;display:flex;flex-direction:column;gap:18px;}
+@media (max-width:900px){
+  .sb-layout{grid-template-columns:1fr;}
+  .sb-side{position:static;flex-direction:row;overflow-x:auto;gap:10px;padding:8px;}
+  .sb-side-group{flex-direction:row;align-items:center;}
+  .sb-side-label{display:none;}
+  .sb-side .sb-tab{white-space:nowrap;width:auto;}
+}
+/* bouton « Soumettre un problème » */
+.report-btn{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;height:46px;padding:0 16px;border-radius:12px;border:1px solid #8E1F26;background:#6B1219;color:#FCE9EA;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s;}
+.report-btn:hover{background:#821822;border-color:#B02A33;}
+.report-ico{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#FCE9EA;color:#6B1219;font-size:12px;font-weight:800;}
+.btn-report{background:#6B1219;color:#FCE9EA;border:1px solid #8E1F26;border-radius:10px;padding:0 18px;height:40px;font-weight:700;cursor:pointer;}
+.btn-report:hover{background:#821822;}
+.btn-report:disabled{opacity:.6;cursor:default;}
+.report-text{min-height:150px;resize:vertical;font-family:inherit;line-height:1.45;}
+.report-ctx{font-size:12.5px;color:var(--muted);margin:-4px 0 10px;}
+@media (max-width:1500px){.report-label{display:none;}.report-btn{padding:0 14px;}}
+.count-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:7px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;line-height:1;vertical-align:1px;}
+/* signalements (administration) */
+.signal-notice{display:block;width:100%;text-align:left;margin-bottom:16px;padding:12px 16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--bad) 60%,transparent);background:color-mix(in srgb,var(--bad) 12%,var(--surface));color:var(--text);font-size:14px;cursor:pointer;}
+.signal-list{display:flex;flex-direction:column;gap:10px;margin-top:12px;}
+.signal-item{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--bad);border-radius:12px;padding:14px 16px;}
+.signal-item.resolu{border-left-color:var(--ok);opacity:.8;}
+.signal-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.signal-when{color:var(--muted);font-size:12.5px;}
+.signal-ctx{color:var(--muted);font-size:12.5px;margin-top:6px;}
+.signal-msg{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px;}
+.signal-actions{display:flex;gap:8px;margin-top:12px;justify-content:flex-end;}
+/* confirmation des actions définitives */
+.confirm-body{display:flex;gap:14px;align-items:flex-start;margin-bottom:6px;}
+.confirm-icon{flex-shrink:0;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad);font-weight:800;font-size:17px;border:1px solid color-mix(in srgb,var(--bad) 50%,transparent);}
+.confirm-text p{margin:0 0 8px;line-height:1.5;}
+
+/* v21 : corrections d'alignement (écrans moyens et mobiles) */
+@media (max-width:1400px){
+  .topbar{gap:14px;}
+  .brand-sub{display:none;}
+  .vnav-btn{padding:9px 13px;}
+  .global-banner{min-width:120px;}
+}
+@media (max-width:1380px) and (min-width:1181px){
+  /* colonne de l'événement trop étroite pour roster + inscription côte à côte */
+  .detail-body{grid-template-columns:1fr;}
+  .detail-roster{border-right:none;border-bottom:1px solid var(--border);}
+}
+@media (max-width:640px){
+  .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:12px 14px;}
+  .brand{min-width:0;}
+  .brand-name{font-size:17px;white-space:normal;}
+  .brand{order:0;}.report-btn{order:1;}.acc-chip{order:2;}
+  .viewnav{grid-column:1 / -1;order:4;display:grid;grid-template-columns:1fr 1fr;width:auto;margin:0;}
+  .vnav-btn{padding:8px 6px;text-align:center;}
+  .global-banner{grid-column:1 / -1;order:3;max-width:none;}
+  .report-btn,.acc-chip{height:42px;}
+  .dh-top{flex-wrap:wrap;}
+}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -691,16 +761,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=20"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=20"></script>
-<script type="text/babel" src="data.jsx?v=20"></script>
-<script type="text/babel" src="components.jsx?v=20"></script>
-<script type="text/babel" src="accounts.jsx?v=20"></script>
-<script type="text/babel" src="admin.jsx?v=20"></script>
-<script type="text/babel" src="stats.jsx?v=20"></script>
-<script type="text/babel" src="stats-staff.jsx?v=20"></script>
-<script type="text/babel" src="organizer.jsx?v=20"></script>
-<script type="text/babel" src="public.jsx?v=20"></script>
-<script type="text/babel" src="app.jsx?v=20"></script>
+<script src="config.js?v=21"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=21"></script>
+<script type="text/babel" src="data.jsx?v=21"></script>
+<script type="text/babel" src="components.jsx?v=21"></script>
+<script type="text/babel" src="accounts.jsx?v=21"></script>
+<script type="text/babel" src="admin.jsx?v=21"></script>
+<script type="text/babel" src="stats.jsx?v=21"></script>
+<script type="text/babel" src="stats-staff.jsx?v=21"></script>
+<script type="text/babel" src="organizer.jsx?v=21"></script>
+<script type="text/babel" src="public.jsx?v=21"></script>
+<script type="text/babel" src="app.jsx?v=21"></script>
 </body>
 </html>

@@ -46,7 +46,10 @@ const ACTION_LABELS = {
   pointer: "Pointage", changerCodeInvitation: "Code d'invitation", changerRole: "Changement de rôle", changerMotDePasse: "Mot de passe changé",
   reinitialiserMotDePasse: "Mot de passe réinitialisé", supprimerCompte: "Compte supprimé", sauverCategorie: "Catégorie enregistrée",
   supprimerCategorie: "Catégorie supprimée", deplacerCategorie: "Catégorie déplacée", sauverParametres: "Paramètres du site",
-  changerEffectif: "Effectif de la guilde", promu: "Remplaçant → titulaire", mis_remplacant: "Passé remplaçant", deconnexion: "Déconnexion"
+  changerEffectif: "Effectif de la guilde", promu: "Remplaçant → titulaire", mis_remplacant: "Passé remplaçant", deconnexion: "Déconnexion",
+  place_liberee: "Place libérée", sauverGlobal: "Événement global enregistré", supprimerGlobal: "Événement global supprimé",
+  sauverPreferences: "Préférences d'affichage", supprimerMonCompte: "Compte supprimé (par son titulaire)",
+  signalerProbleme: "Problème signalé", traiterSignalement: "Signalement traité"
 };
 const actionLabel = (a) => a.indexOf("erreur:") === 0 ? "Erreur — " + (ACTION_LABELS[a.slice(7)] || a.slice(7)) : ACTION_LABELS[a] || a;
 
@@ -1008,6 +1011,14 @@ const STAFF_TABS = [
 ["roles", "Rôles et journal"], ["frequentation", "Fréquentation"], ["technique", "Qualité et technique"],
 ["fiche-ev", "Fiche événement"], ["fiche-joueur", "Fiche joueur"], ["classements", "Classements"]];
 
+const STAFF_LABEL = Object.fromEntries(STAFF_TABS);
+const STAFF_GROUPS = [
+["Synthèse", ["apercu", "classements"]],
+["Activité", ["inscriptions", "presence", "evenements", "frequentation"]],
+["Joueurs", ["composition", "joueurs", "groupes"]],
+["Fiches", ["fiche-ev", "fiche-joueur"]],
+["Administration", ["code", "roles", "technique"]]];
+
 function StaffStats({ api, events, comptes }) {
   const [stats, setStats] = React.useState(null);
   const [err, setErr] = React.useState("");
@@ -1042,9 +1053,16 @@ function StaffStats({ api, events, comptes }) {
           <button type="button" className="oi-btn" disabled={busy} onClick={charger}>{busy ? "Calcul…" : "Actualiser"}</button>
         </div>
       </div>
-      <div className="sb-tabs">
-        {STAFF_TABS.map(([k, l]) => <button key={k} type="button" className={"sb-tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}
-      </div>
+      <div className="sb-layout">
+      <nav className="sb-side" aria-label="Sections des statistiques">
+        {STAFF_GROUPS.map(([g, keys]) =>
+        <div key={g} className="sb-side-group">
+            <div className="sb-side-label">{g}</div>
+            {keys.map((k) => <button key={k} type="button" className={"sb-tab" + (tab === k ? " on" : "")} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>{STAFF_LABEL[k]}</button>)}
+          </div>
+        )}
+      </nav>
+      <div className="sb-main">
       {err && <div className="form-err">{err}</div>}
       {!D ? <div className="loading">{busy ? "Calcul des statistiques…" : ""}</div> :
       <div className="sb-body">
@@ -1064,6 +1082,8 @@ function StaffStats({ api, events, comptes }) {
           {tab === "classements" && <window.StatsPanel events={events} comptes={comptes} />}
         </div>
       }
+      </div>
+      </div>
     </div>);
 }
 

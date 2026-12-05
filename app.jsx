@@ -112,6 +112,8 @@ function App() {
   const [globals, setGlobals] = uS([]);
   const [compteSupprime, setCompteSupprime] = uS(false);
   const [articleId, setArticleId] = uS(null);
+  const [showReport, setShowReport] = uS(false);
+  const [signalements, setSignalements] = uS([]);
   const [accountKey, setAccountKey] = uS(0);
 
   function apply(data) {
@@ -123,6 +125,7 @@ function App() {
     setMe(data.me || null);
     if (getSimu() && !(data.me && data.me.simulation)) setSimuStore("");
     setComptes(data.comptes || []);
+    setSignalements(data.signalements || []);
     setCodeInvitation(data.codeInvitation || "");
     if (data.catalogue) window.applyCatalogue(data.catalogue);
     if (data.site) {setSite(data.site);document.title = data.site.nom + " — Événements WoW";}
@@ -272,9 +275,12 @@ function App() {
             <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
             {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>}
             {allowed.includes("stats") && <button className={"vnav-btn" + (view === "stats" ? " on" : "")} onClick={() => setView("stats")}>Statistiques</button>}
-            {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Administration</button>}
+            {allowed.includes("admin") && <button className={"vnav-btn" + (view === "admin" ? " on" : "")} onClick={() => setView("admin")}>Administration{me && me.role === "admin" && signalements.filter((x) => x.statut !== "resolu").length > 0 && <span className="count-badge" title="Problèmes signalés à traiter">{signalements.filter((x) => x.statut !== "resolu").length}</span>}</button>}
           </nav> :
         <div style={{ marginLeft: "auto" }}></div>}
+        {me && <button type="button" className="report-btn" onClick={() => setShowReport(true)} title="Signaler un problème à l'administrateur" aria-label="Soumettre un problème">
+            <span className="report-ico" aria-hidden="true">!</span><span className="report-label">Soumettre un problème</span>
+          </button>}
         {!me ? null : me ?
         <button className={"acc-chip" + (view === "account" ? " on" : "")} onClick={() => openAccount(false)} title="Mon compte et mes personnages" aria-current={view === "account" ? "page" : undefined}>
             <span className="acc-avatar">{me.nom.slice(0, 1).toUpperCase()}</span>
@@ -343,7 +349,8 @@ function App() {
           onResetCode={resetCode} onDeleteAccount={deleteAccount} globals={globals}
           onSaveGlobal={(g) => act("sauverGlobal", { global: g })} onDeleteGlobal={(id) => act("supprimerGlobal", { id })} onEditSignup={editSignup} onSaveSettings={saveSettings}
           codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions}
-          onOpenAccount={() => openAccount(false)} onSimulate={simulate} />
+          onOpenAccount={() => openAccount(false)} onSimulate={simulate}
+          signalements={signalements} onTreatReport={(p) => act("traiterSignalement", p)} />
         </main> :
 
       <main className="member">
@@ -375,6 +382,11 @@ function App() {
       <window.Modal title="Créer un compte / Se connecter" onClose={() => setShowLogin(false)}>
           <window.AuthBox onAuth={auth} busy={busy} />
         </window.Modal>
+      }
+
+      {showReport && me &&
+      <window.ReportDialog onClose={() => setShowReport(false)} onSend={(p) => act("signalerProbleme", p)}
+      contexte={({ member: "Espace membre", organizer: "Organisateur", stats: "Statistiques", admin: "Administration", account: "Mon compte", article: "Article" }[view] || view) + (view === "member" && selected ? " — " + selected.title + " (" + selected.date + ")" : "")} />
       }
 
       <TweaksPanel>
