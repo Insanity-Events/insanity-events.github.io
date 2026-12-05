@@ -350,9 +350,9 @@ function A11yOptions({ prefs, onSave }) {
 }
 
 // Mon compte en onglet (page) plutôt qu'en fenêtre
-function AccountPageFrame({ title, onClose, children }) {
+function AccountPageFrame({ title, onClose, children, large }) {
   return (
-    <div className="account-page">
+    <div className={"account-page" + (large ? " deux-col" : "")}>
       <div className="account-page-head">
         <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{title}</h2>
         {onClose && <button type="button" className="oi-btn" onClick={onClose}>← Retour au planning</button>}
@@ -394,8 +394,9 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
 
   const titre = edit ? edit.id ? "Modifier le personnage" : "Nouveau personnage" : "Mon compte";
   const Cadre = page ? AccountPageFrame : Modal;
+  const large = page && !edit;
   return (
-    <Cadre title={titre} onClose={onClose}>
+    <Cadre title={titre} onClose={onClose} large={large}>
       {edit ?
       <form onSubmit={save}>
           <CharacterFields value={edit} onChange={setEdit} />
@@ -414,6 +415,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
             </div>
             <button className="oi-btn" onClick={onLogout}>Se déconnecter</button>
           </div>
+          <div className={page ? "acc-cols" : ""}><div className="acc-col">
           <div className="acc-section-head">
             <span className="field-label">Mes personnages</span>
             <button className="oi-btn" onClick={() => setEdit(emptyCharacter())}>+ Ajouter</button>
@@ -438,6 +440,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
           </div>
           {err && <div className="form-err" style={{ marginTop: 12 }}>{err}</div>}
 
+          </div><div className="acc-col">
           <div className="acc-section-head" style={{ marginTop: 22 }}>
             <span className="field-label">Mot de passe</span>
             {!pwd && <button className="oi-btn" onClick={() => {setPwd({ ancien: "", nouveau: "", confirm: "" });setPwdMsg("");}}>Changer mon mot de passe</button>}
@@ -502,6 +505,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
             </>
         }
 
+          </div></div>
           <details className="roles-details" style={{ marginTop: 18 }}>
             <summary>Ce que peut faire chaque type de compte</summary>
             <RolesTable moi={me.role} />

@@ -12,22 +12,38 @@ const ADMIN_SECTIONS = [
   ["parametres", "Paramètres", true]];
 
 
+const ADMIN_LABEL = Object.fromEntries(ADMIN_SECTIONS.map(([k, l]) => [k, l]));
+const ADMIN_GROUPS = [
+["Pilotage", ["dashboard", "signalements"]],
+["Membres", ["comptes", "inscriptions", "code"]],
+["Contenu", ["globaux", "categories"]],
+["Site", ["parametres", "simulation"]]];
+
 function AdminPanel(props) {
   const [section, setSection] = React.useState("dashboard");
   const isAdmin = props.me.role === "admin";
   const sections = ADMIN_SECTIONS.filter(([, , adminOnly]) => isAdmin || !adminOnly);
   const ouverts = (props.signalements || []).filter((x) => x.statut !== "resolu").length;
   return (
-    <div className="admin">
-      <div className="admin-tabs">
-        {sections.map(([k, l]) =>
-        <button key={k} className={"admin-tab" + (section === k ? " on" : "")} onClick={() => setSection(k)}>{l}
-            {k === "signalements" && ouverts > 0 && <span className="count-badge" aria-label={ouverts + " non traité(s)"}>{ouverts}</span>}
-          </button>
-        )}
-        {isAdmin && props.onSimulate && <button className={"admin-tab" + (section === "simulation" ? " on" : "")} onClick={() => setSection("simulation")}>Simuler un rôle</button>}
-        {props.onOpenAccount && <button className="admin-tab admin-tab-account" onClick={props.onOpenAccount}>Mon compte →</button>}
-      </div>
+    <div className="admin sb-layout">
+      <nav className="sb-side admin-tabs" aria-label="Sections de l'administration">
+        {ADMIN_GROUPS.map(([g, keys]) => {
+          const items = keys.filter((k) => k === "simulation" ? isAdmin && props.onSimulate : sections.some(([x]) => x === k));
+          if (!items.length) return null;
+          return (
+            <div key={g} className="sb-side-group">
+              <div className="sb-side-label">{g}</div>
+              {items.map((k) =>
+              <button key={k} type="button" className={"sb-tab admin-tab" + (section === k ? " on" : "")} aria-current={section === k ? "page" : undefined} onClick={() => setSection(k)}>
+                  {k === "simulation" ? "Simuler un rôle" : ADMIN_LABEL[k]}
+                  {k === "signalements" && ouverts > 0 && <span className="count-badge" aria-label={ouverts + " non traité(s)"}>{ouverts}</span>}
+                </button>
+              )}
+            </div>);
+        })}
+        {props.onOpenAccount && <div className="sb-side-group sb-side-foot"><button type="button" className="sb-tab admin-tab admin-tab-account" onClick={props.onOpenAccount}>Mon compte →</button></div>}
+      </nav>
+      <div className="sb-main admin-main">
       {section === "simulation" && isAdmin && <AdminSimulation onSimulate={props.onSimulate} />}
       {section === "dashboard" && isAdmin && ouverts > 0 &&
       <button type="button" className="signal-notice" onClick={() => setSection("signalements")}>
@@ -42,6 +58,7 @@ function AdminPanel(props) {
       {section === "code" && <AdminCode {...props} />}
       {section === "categories" && isAdmin && <AdminCategories {...props} />}
       {section === "parametres" && isAdmin && <AdminParametres {...props} />}
+      </div>
     </div>);
 
 }
@@ -72,7 +89,7 @@ function AdminDashboard({ events, comptes, goTo, onOpenEvent }) {
 
   return (
     <div className="dash">
-      <div className="stat-grid">
+      <div className="stat-grid dash-tiles">
         <StatTile label="Comptes" value={comptes.length} sub={staff + " organisateur" + (staff > 1 ? "s" : "") + " ou admin"} onClick={() => goTo("comptes")} />
         <StatTile label="Personnages" value={persos} sub={comptes.length ? (persos / comptes.length).toFixed(1).replace(".", ",") + " par compte" : "—"} />
         <StatTile label="Événements à venir" value={upcoming.length} sub={past.length + " passé" + (past.length > 1 ? "s" : "")} />
