@@ -1053,7 +1053,7 @@ function fmtGlobal(iso) {
   if (isNaN(d)) return iso;
   return d.getDate() + " " + MONTHS_FR[d.getMonth()].slice(0, 4) + ". " + iso.slice(11, 16);
 }
-function GlobalBanner({ items }) {
+function GlobalBanner({ items, onOpen }) {
   const [i, setI] = useState(0);
   const [pause, setPause] = useState(false);
   const n = items.length;
@@ -1065,11 +1065,11 @@ function GlobalBanner({ items }) {
   if (!n) return null;
   const g = items[i % n];
   const quand = g.current ? "Jusqu'au " + fmtGlobal(g.end) : "Du " + fmtGlobal(g.start) + " au " + fmtGlobal(g.end);
-  const ouvrir = () => {if (g.url) window.open(g.url, "_blank", "noopener");};
+  const ouvrir = () => {if (onOpen) onOpen(g);else if (g.url) window.open(g.url, "_blank", "noopener");};
   return (
-    <div className={"global-banner" + (g.url ? " cliquable" : "")} onMouseEnter={() => setPause(true)} onMouseLeave={() => setPause(false)}
-    role={g.url ? "link" : undefined} tabIndex={g.url ? 0 : undefined} onKeyDown={(e) => {if (e.key === "Enter") ouvrir();}}
-    title={g.title + (g.url ? " — ouvrir l'article" : "")}>
+    <div className="global-banner cliquable" onMouseEnter={() => setPause(true)} onMouseLeave={() => setPause(false)}
+    role="link" tabIndex={0} onKeyDown={(e) => {if (e.key === "Enter") ouvrir();}}
+    title={g.title + " — lire l'article"}>
       <div className="gb-slide" key={g.id} onClick={ouvrir}>
         {g.image ? <img className="gb-img" src={g.image} alt="" /> : <span className="gb-img gb-noimg">★</span>}
         <span className="gb-text">
@@ -1086,8 +1086,35 @@ function GlobalBanner({ items }) {
     </div>);
 }
 
+// Article complet d'un événement global
+function texteArticle(t) {
+  const paras = String(t || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const liens = (ligne, k) => ligne.split(/(https?:\/\/[^\s<]+)/g).map((m, i) =>
+  /^https?:\/\//.test(m) ? <a key={k + "-" + i} href={m} target="_blank" rel="noopener noreferrer">{m}</a> : m);
+  return paras.map((p, i) =>
+  <p key={i}>{p.split("\n").map((l, j) => <React.Fragment key={j}>{j > 0 && <br />}{liens(l, i + "-" + j)}</React.Fragment>)}</p>);
+}
+function ArticleView({ article, onBack, backLabel = "← Retour au planning" }) {
+  if (!article) return (
+    <div className="article">
+      <button className="oi-btn" onClick={onBack}>{backLabel}</button>
+      <div className="org-empty" style={{ marginTop: 16 }}>Cet article n'est plus disponible (l'événement est terminé).</div>
+    </div>);
+  const g = article;
+  return (
+    <article className="article">
+      <button className="oi-btn" onClick={onBack}>{backLabel}</button>
+      {g.image && <img className="article-img" src={g.image} alt="" />}
+      <div className="gb-tag article-tag">Événement global</div>
+      <h1 className="article-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{g.title}</h1>
+      <div className="article-when">Du {fmtGlobal(g.start)} au {fmtGlobal(g.end)}{g.current && <span className="cat-badge en-cours">en cours</span>}</div>
+      <div className="article-body">{g.text ? texteArticle(g.text) : <p className="article-empty">Pas de texte pour cet article.</p>}</div>
+      {g.url && <a className="btn-primary article-src" href={g.url} target="_blank" rel="noopener noreferrer">Lire la source ↗</a>}
+    </article>);
+}
+
 Object.assign(window, {
-  GlobalBanner, fmtGlobal,
+  GlobalBanner, fmtGlobal, ArticleView,
   fmtHours, eventGroups, covers, lastDay, JournalButton, ActivityFeed, EndedNotice,
   ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
   Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,

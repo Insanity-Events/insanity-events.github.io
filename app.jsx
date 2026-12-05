@@ -51,7 +51,13 @@ function prefsStyle(prefs, baseTheme, systemDark, t) {
 }
 window.prefsStyle = prefsStyle;
 window.loadPrefs = loadPrefs;
-const ALLOWED_VIEWS = { membre: ["member"], organisateur: ["member", "organizer"], moderateur: ["member", "organizer", "stats", "admin"], admin: ["member", "organizer", "stats", "admin"] };
+const ALLOWED_VIEWS = { membre: ["member", "account", "article"], organisateur: ["member", "organizer", "account", "article"], moderateur: ["member", "organizer", "stats", "admin", "account", "article"], admin: ["member", "organizer", "stats", "admin", "account", "article"] };
+
+// Simulation de rôle (administrateur) : gardée pour l'onglet en cours
+const LS_SIMU = "wow_simulation";
+function getSimu() {try {return sessionStorage.getItem(LS_SIMU) || "";} catch (e) {return "";}}
+function setSimuStore(r) {try {r ? sessionStorage.setItem(LS_SIMU, r) : sessionStorage.removeItem(LS_SIMU);} catch (e) {}}
+const SIMU_LABELS = { membre: "Membre", organisateur: "Organisateur", moderateur: "Modérateur" };
 
 function getToken() {try {return localStorage.getItem(LS_TOKEN) || "";} catch (e) {return "";}}
 function setToken(t) {try {t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN);} catch (e) {}}
@@ -74,7 +80,7 @@ async function api(action, payload = {}) {
   if (!window.API_URL || window.API_URL.indexOf("http") !== 0) throw new Error("Le site n'est pas encore relié à la base de données (config.js).");
   let res;
   try {
-    res = await fetch(window.API_URL, { method: "POST", body: JSON.stringify({ action, jeton: getToken(), sid: getSid(), ...payload }) });
+    res = await fetch(window.API_URL, { method: "POST", body: JSON.stringify({ action, jeton: getToken(), sid: getSid(), ...(getSimu() ? { simuler: getSimu() } : {}), ...payload }) });
   } catch (e) {
     throw new Error("Impossible de joindre le serveur. Vérifie ta connexion et réessaie.");
   }
@@ -105,6 +111,8 @@ function App() {
   const [prefs, setPrefs] = uS(loadPrefs);
   const [globals, setGlobals] = uS([]);
   const [compteSupprime, setCompteSupprime] = uS(false);
+  const [articleId, setArticleId] = uS(null);
+  const [accountKey, setAccountKey] = uS(0);
 
   function apply(data) {
     if (data.jeton) setToken(data.jeton);
@@ -113,6 +121,7 @@ function App() {
     if (!data.me && getToken()) setToken("");
     setEvents(data.events || []);
     setMe(data.me || null);
+    if (getSimu() && !(data.me && data.me.simulation)) setSimuStore("");
     setComptes(data.comptes || []);
     setCodeInvitation(data.codeInvitation || "");
     if (data.catalogue) window.applyCatalogue(data.catalogue);
@@ -123,8 +132,20 @@ function App() {
   }
 
   async function refresh() {
-    try {apply(await api("etat"));} catch (e) {setLoadErr(e.message);setLoaded(true);}
+    try {apply(await api("etat"));} catch (e) {
+      if (getSimu()) {setSimuStore("");try {apply(await api("etat"));return;} catch (e2) {/* suite */}}
+      setLoadErr(e.message);setLoaded(true);
+    }
   }
+  async function simulate(role) {
+    setSimuStore(role || "");
+    setView(role ? "member" : "admin");
+    await refresh();
+  }
+  function openAccount(pwdFirst) {
+    setAccountPwd(!!pwdFirst);setAccountKey((k) => k + 1);setView("account");
+  }
+  function openArticle(g) {setArticleId(g.id);setView("article");}
 
   // action d'écriture : verrouille l'interface, applique le nouvel état renvoyé
   async function act(action, payload) {
@@ -184,7 +205,7 @@ function App() {
   }
   async function logout() {
     try {await act("deconnexion");} catch (e) {}
-    setToken("");setMe(null);setComptes([]);setShowAccount(false);setView("member");setWeakPwd(false);
+    setToken("");setSimuStore("");setMe(null);setComptes([]);setShowAccount(false);setView("member");setWeakPwd(false);
   }
   const submitSignup = (ev, data) => act("inscrire", { evenementId: ev.id, ...data });
   const withdraw = (ev, inscriptionId) => act("desinscrire", { evenementId: ev.id, inscriptionId });
@@ -245,8 +266,8 @@ function App() {
             {site.sousTitre && <div className="brand-sub">{site.sousTitre}</div>}
           </div>
         </div>
-        {me && globals.filter((g) => !g.expired).length > 0 && <window.GlobalBanner items={globals.filter((g) => !g.expired)} />}
-        {allowed.length > 1 ?
+        {me && globals.filter((g) => !g.expired).length > 0 && <window.GlobalBanner items={globals.filter((g) => !g.expired)} onOpen={openArticle} />}
+        {allowed.filter((v) => v !== "account" && v !== "article").length > 1 ?
         <nav className="viewnav">
             <button className={"vnav-btn" + (view === "member" ? " on" : "")} onClick={() => setView("member")}>Espace membre</button>
             {allowed.includes("organizer") && <button className={"vnav-btn" + (view === "organizer" ? " on" : "")} onClick={() => setView("organizer")}>Organisateur</button>}
@@ -255,7 +276,7 @@ function App() {
           </nav> :
         <div style={{ marginLeft: "auto" }}></div>}
         {!me ? null : me ?
-        <button className="acc-chip" onClick={() => {setAccountPwd(false);setShowAccount(true);}} title="Mon compte et mes personnages">
+        <button className={"acc-chip" + (view === "account" ? " on" : "")} onClick={() => openAccount(false)} title="Mon compte et mes personnages" aria-current={view === "account" ? "page" : undefined}>
             <span className="acc-avatar">{me.nom.slice(0, 1).toUpperCase()}</span>
             <span className="acc-chip-text"><span className="acc-chip-name">{me.nom}</span><span className="acc-chip-sub">{me.characters.length} perso{me.characters.length > 1 ? "s" : ""}</span></span>
           </button> :
@@ -265,7 +286,20 @@ function App() {
       {weakPwd && me &&
       <div className="banner-warn">
           Ton mot de passe ne respecte plus les règles de sécurité (8 caractères, lettres et chiffres). Choisis-en un nouveau.
-          <button className="oi-btn" onClick={() => {setAccountPwd(true);setShowAccount(true);}}>Changer maintenant</button>
+          <button className="oi-btn" onClick={() => openAccount(true)}>Changer maintenant</button>
+        </div>
+      }
+      {me && me.simulation &&
+      <div className="banner-simu" role="status">
+          <span><strong>Mode simulation</strong> — tu vois le site comme un compte <strong>{SIMU_LABELS[me.simulation] || me.simulation}</strong>. Les modifications sont désactivées.</span>
+          <span className="simu-actions">
+            <label className="simu-pick">Changer :
+              <select className="inp" value={me.simulation} onChange={(e) => simulate(e.target.value)}>
+                {Object.entries(SIMU_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <button className="oi-btn" onClick={() => simulate("")}>Quitter la simulation</button>
+          </span>
         </div>
       }
       {loadErr && <div className="banner-err">{loadErr} <button className="oi-btn" onClick={refresh}>Réessayer</button></div>}
@@ -279,6 +313,18 @@ function App() {
             <p className="gate-text">Connecte-toi ou crée ton compte pour voir le planning des événements et t'inscrire.</p>
             <window.AuthBox onAuth={auth} busy={busy} />
           </div>
+        </main> :
+
+      view === "account" ?
+      <main className="organizer-main account-main">
+          <window.AccountModal key={accountKey} page me={me} busy={busy} onClose={() => setView("member")}
+        onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} startPwd={accountPwd}
+        onDeleteSelf={me.simulation ? null : deleteSelf} prefs={prefs} onSavePrefs={savePrefs} />
+        </main> :
+
+      view === "article" ?
+      <main className="organizer-main article-main">
+          <window.ArticleView article={globals.find((g) => g.id === articleId)} onBack={() => setView("member")} />
         </main> :
 
       view === "organizer" && allowed.includes("organizer") ?
@@ -296,7 +342,8 @@ function App() {
           <window.AdminPanel me={me} events={events} comptes={comptes} site={site} busy={busy} onSetRole={setRole}
           onResetCode={resetCode} onDeleteAccount={deleteAccount} globals={globals}
           onSaveGlobal={(g) => act("sauverGlobal", { global: g })} onDeleteGlobal={(id) => act("supprimerGlobal", { id })} onEditSignup={editSignup} onSaveSettings={saveSettings}
-          codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions} />
+          codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions}
+          onOpenAccount={() => openAccount(false)} onSimulate={simulate} />
         </main> :
 
       <main className="member">
@@ -328,11 +375,6 @@ function App() {
       <window.Modal title="Créer un compte / Se connecter" onClose={() => setShowLogin(false)}>
           <window.AuthBox onAuth={auth} busy={busy} />
         </window.Modal>
-      }
-      {showAccount && me &&
-      <window.AccountModal me={me} busy={busy} onClose={() => setShowAccount(false)}
-      onSaveChar={saveChar} onDeleteChar={deleteChar} onLogout={logout} onChangeCode={changeCode} startPwd={accountPwd}
-      onDeleteSelf={deleteSelf} prefs={prefs} onSavePrefs={savePrefs} />
       }
 
       <TweaksPanel>

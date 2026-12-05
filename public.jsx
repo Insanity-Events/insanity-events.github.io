@@ -15,6 +15,7 @@ function PublicSignup({ token, api, style, className }) {
   const [err, setErr] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [globals, setGlobals] = React.useState([]);
+  const [article, setArticle] = React.useState(null);
 
   function apply(d) {
     if (d.site) setSite(d.site);
@@ -64,7 +65,7 @@ function PublicSignup({ token, api, style, className }) {
             {site && site.sousTitre && <div className="brand-sub">{site.sousTitre}</div>}
           </div>
         </div>
-        {globals.length > 0 && <window.GlobalBanner items={globals} />}
+        {globals.length > 0 && <window.GlobalBanner items={globals} onOpen={setArticle} />}
         <div style={{ marginLeft: "auto" }}></div>
         <a className="reset-btn login-btn" href={location.pathname}>Créer un compte / Se connecter</a>
       </header>
@@ -78,6 +79,10 @@ function PublicSignup({ token, api, style, className }) {
           </div>
         </main> :
       !event ? <div className="loading">Chargement…</div> :
+      article ?
+      <main className="organizer-main article-main">
+          <window.ArticleView article={article} onBack={() => setArticle(null)} backLabel="← Retour à l'événement" />
+        </main> :
       <main className="public-main">
           <window.EventDetail event={event} me={null} busy={busy} loadActivity={() => api("activiteEvenement", { lien: token })}
         signupPanel={<LinkSignupPanel event={event} busy={busy} actions={actions} />} />

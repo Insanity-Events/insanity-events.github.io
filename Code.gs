@@ -6,7 +6,7 @@
  * Il crée lui-même les onglets nécessaires au premier appel :
  *   Comptes, Sessions, Personnages, Evenements, Inscriptions, Parametres
  *
- * Rôles possibles (colonne "role" de l'onglet Comptes) — rôle par défaut : organisateur
+ * Rôles possibles (colonne "role" de l'onglet Comptes) — rôle par défaut : membre
  *   membre       → Espace membre uniquement
  *   organisateur → Espace membre + Organisateur
  *   admin        → tout, + onglet Administration
@@ -30,7 +30,7 @@ const TABLES = {
   // Fréquentation : une ligne par page vue
   Visites: ['quand', 'sid', 'page', 'appareil', 'compte_id'],
   // Événements globaux (bandeau défilant en haut du site) : Twitch Drops, annonces…
-  Globaux: ['id', 'titre', 'debut', 'fin', 'url', 'image', 'cree_par', 'cree_le'],
+  Globaux: ['id', 'titre', 'debut', 'fin', 'url', 'image', 'cree_par', 'cree_le', 'texte'],
 };
 
 const PARAMETRES_DEFAUT = {
@@ -187,16 +187,31 @@ const LECTURES = ['etat', 'statistiques', 'evenementParLien', 'journalEvenement'
 // Actions qui peuvent faire passer quelqu'un titulaire / remplaçant
 const ACTIONS_REMPLACANTS = ['inscrire', 'desinscrire', 'modifierInscription', 'ajouterJoueurManuel', 'inscrireParLien', 'desinscrireParLien', 'modifierEvenement'];
 let JOURNAL = null;
+// Simulation de rôle par l'administrateur (lecture seule)
+let SIMULATION = null;
+const ROLES_SIMULABLES = ['membre', 'organisateur', 'moderateur'];
 
 function handle_(req) {
   MEMO = {};
   SS = null;
   FEUILLES = {};
   JOURNAL = { details: {} };
+  SIMULATION = null;
   const t0 = Date.now();
   const nom = req && req.action;
   const action = ACTIONS[nom];
   if (!action) return json_({ ok: false, erreur: 'Action inconnue.' });
+  if (req.simuler) {
+    try {
+      if (ROLES_SIMULABLES.indexOf(req.simuler) < 0) return json_({ ok: false, erreur: 'Rôle de simulation invalide.' });
+      const vrai = auth_(req.jeton);
+      if (!vrai || vrai.role !== 'admin') return json_({ ok: false, erreur: 'Seul l\'administrateur peut simuler un autre rôle.' });
+      if (LECTURES.indexOf(nom) < 0 && nom !== 'visite') return json_({ ok: false, erreur: 'Mode simulation : lecture seule. Quitte la simulation pour faire des modifications.' });
+      if (nom === 'visite') return json_({ ok: true });
+      SIMULATION = req.simuler;
+      MEMO = {};
+    } catch (e) { return json_({ ok: false, erreur: 'Erreur serveur : ' + e.message }); }
+  }
   const lock = LockService.getScriptLock();
   const ecriture = LECTURES.indexOf(nom) < 0;
   const journalise = ecriture && nom !== 'visite';
@@ -358,7 +373,7 @@ const ACTIONS = {
       id: newId_('c_'),
       nom: nom,
       nom_cle: cle,
-      role: comptes.length === 0 ? 'admin' : 'organisateur', // chaque membre peut organiser par défaut
+      role: comptes.length === 0 ? 'admin' : 'membre', // rôle par défaut : Membre (l'administrateur peut le promouvoir)
       cree_le: maintenant_(),
     };
     definirMdp_(compte, mdp);
@@ -701,8 +716,10 @@ const ACTIONS = {
     const image = String(g.image || '');
     if (image && !/^data:image\/(jpeg|png|webp|gif);base64,/.test(image) && !/^https?:\/\/\S+$/i.test(image)) fail_('Image invalide.');
     if (image.length > 48000) fail_('Image trop lourde : choisis une image plus petite.');
+    const corps = String(g.text || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim();
+    if (corps.length > 8000) fail_('Le texte de l\'article est trop long (8 000 caractères maximum).');
     const ligne = {
-      titre: texte_(g.title, 'Titre', 1, 80), debut: debut, fin: fin, url: url, image: image,
+      titre: texte_(g.title, 'Titre', 1, 80), debut: debut, fin: fin, url: url, image: image, texte: corps,
     };
     const existant = g.id ? rows_('Globaux').find((x) => x.id === g.id) : null;
     if (g.id && !existant) fail_('Événement global introuvable.');
@@ -978,6 +995,7 @@ function etat_(moi) {
       id: moi.id,
       nom: moi.nom,
       role: moi.role,
+      simulation: moi.simulation ? moi.role : '',
       characters: persos.filter((p) => p.compte_id === moi.id).map(persoPublic_),
       preferences: lirePreferences_(moi),
     };
@@ -1101,7 +1119,9 @@ function auth_(jeton) {
   if (!jeton) return null;
   const s = rows_('Sessions').find((x) => x.jeton === jeton);
   if (!s) return null;
-  return rows_('Comptes').find((c) => c.id === s.compte_id) || null;
+  const c = rows_('Comptes').find((x) => x.id === s.compte_id) || null;
+  if (c && SIMULATION && c.role === 'admin') return Object.assign({}, c, { role: SIMULATION, simulation: true });
+  return c;
 }
 
 function exigeCompte_(req) {
@@ -1325,7 +1345,7 @@ function texteActivite_(j, d, detaille) {
 function globauxPublics_(staff) {
   const maintenant = maintenantParis_();
   return rows_('Globaux').filter((g) => staff || g.fin >= maintenant).sort((a, b) => String(a.debut).localeCompare(String(b.debut)))
-    .map((g) => ({ id: g.id, title: g.titre, start: g.debut, end: g.fin, url: g.url, image: g.image, current: g.debut <= maintenant && g.fin >= maintenant, expired: g.fin < maintenant }));
+    .map((g) => ({ id: g.id, title: g.titre, start: g.debut, end: g.fin, url: g.url, image: g.image, text: g.texte || '', current: g.debut <= maintenant && g.fin >= maintenant, expired: g.fin < maintenant }));
 }
 function purgerGlobaux_() {
   const maintenant = maintenantParis_();

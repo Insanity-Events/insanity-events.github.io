@@ -21,7 +21,10 @@ function AdminPanel(props) {
         {sections.map(([k, l]) =>
         <button key={k} className={"admin-tab" + (section === k ? " on" : "")} onClick={() => setSection(k)}>{l}</button>
         )}
+        {isAdmin && props.onSimulate && <button className={"admin-tab" + (section === "simulation" ? " on" : "")} onClick={() => setSection("simulation")}>Simuler un rôle</button>}
+        {props.onOpenAccount && <button className="admin-tab admin-tab-account" onClick={props.onOpenAccount}>Mon compte →</button>}
       </div>
+      {section === "simulation" && isAdmin && <AdminSimulation onSimulate={props.onSimulate} />}
       {section === "dashboard" && <AdminDashboard {...props} goTo={setSection} />}
       {section === "comptes" && <AdminComptes {...props} isAdmin={isAdmin} />}
       {section === "globaux" && <AdminGlobaux {...props} />}
@@ -341,7 +344,7 @@ function reduireImage(file) {
 const enLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") + "T" + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 
 function AdminGlobaux({ globals, busy, onSaveGlobal, onDeleteGlobal }) {
-  const vide = () => ({ title: "", start: enLocal(new Date()), end: enLocal(new Date(Date.now() + 7 * 86400000)), url: "", image: "" });
+  const vide = () => ({ title: "", start: enLocal(new Date()), end: enLocal(new Date(Date.now() + 7 * 86400000)), url: "", image: "", text: "" });
   const [form, setForm] = React.useState(null);
   const [err, setErr] = React.useState("");
   const [msg, setMsg] = React.useState("");
@@ -361,7 +364,7 @@ function AdminGlobaux({ globals, busy, onSaveGlobal, onDeleteGlobal }) {
   return (
     <div className="settings">
       <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Événements globaux</h2>
-      <p className="admin-help">Affichés à tous dans l'encart « Événement global » en haut du site, en diaporama (Twitch Drops, annonces, événements en jeu…). Un clic sur l'image ouvre le lien de l'article. Ils sont supprimés automatiquement une fois la date de fin passée.</p>
+      <p className="admin-help">Affichés à tous dans l'encart « Événement global » en haut du site, en diaporama (Twitch Drops, annonces, événements en jeu…). Un clic sur l'encart ouvre l'article complet sur le site (texte, image et lien vers la source). Ils sont supprimés automatiquement une fois la date de fin passée.</p>
       {msg && <div className="form-ok">{msg}</div>}
       {err && <div className="form-err">{err}</div>}
       {form ?
@@ -381,7 +384,12 @@ function AdminGlobaux({ globals, busy, onSaveGlobal, onDeleteGlobal }) {
             </label>
           </div>
           <label className="field">
-            <span className="field-label">Lien de l'article (ouvert au clic sur l'image)</span>
+            <span className="field-label">Texte de l'article <span className="field-hint">({(form.text || "").length} / 8 000)</span></span>
+            <textarea className="inp gl-text" rows={8} maxLength={8000} value={form.text || ""} onChange={(e) => set({ text: e.target.value })}
+          placeholder={"Le texte complet affiché quand on clique sur l'encart.\nUne ligne vide sépare les paragraphes ; les liens https://… deviennent cliquables."} />
+          </label>
+          <label className="field">
+            <span className="field-label">Lien vers la source (facultatif)</span>
             <input className="inp" value={form.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://…" />
           </label>
           <div className="field">
@@ -413,10 +421,35 @@ function AdminGlobaux({ globals, busy, onSaveGlobal, onDeleteGlobal }) {
             {g.expired && <span className="cat-badge">terminé</span>}
             {g.url && <a className="cat-meta" href={g.url} target="_blank" rel="noopener">lien ↗</a>}
           </div>
-          <button type="button" className="oi-btn" onClick={() => {setForm({ id: g.id, title: g.title, start: g.start, end: g.end, url: g.url || "", image: g.image || "" });setErr("");setMsg("");}}>Modifier</button>
+          <button type="button" className="oi-btn" onClick={() => {setForm({ id: g.id, title: g.title, start: g.start, end: g.end, url: g.url || "", image: g.image || "", text: g.text || "" });setErr("");setMsg("");}}>Modifier</button>
           <button type="button" className="oi-btn danger" disabled={busy} onClick={() => {if (confirm("Supprimer « " + g.title + " » ?")) onDeleteGlobal(g.id).catch((ex) => setErr(ex.message));}}>Suppr.</button>
         </div>
       )}
+    </div>);
+}
+
+// ---------- Simulation de rôle (administrateur) ----------
+const SIMULATIONS = [
+["membre", "Membre", "Voit le planning, s'inscrit avec ses personnages. Pas d'onglet Organisateur ni d'administration."],
+["organisateur", "Organisateur", "Peut en plus créer des événements et gérer les siens (groupes, journal, lien unique…)."],
+["moderateur", "Modérateur", "Gère tous les événements, les comptes non staff, les événements globaux et voit les statistiques."]];
+
+function AdminSimulation({ onSimulate }) {
+  const [err, setErr] = React.useState("");
+  return (
+    <div className="settings">
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Simuler un rôle</h2>
+      <p className="admin-help">Affiche le site exactement comme le verrait un compte de ce rôle (menus, boutons, événements visibles). La simulation est <strong>en lecture seule</strong> : aucune modification n'est possible tant qu'elle est active. Elle s'arrête avec « Quitter la simulation » ou en fermant l'onglet.</p>
+      <p className="admin-help">Les données affichées restent celles de ton compte (tes personnages, tes inscriptions) : en Organisateur, tu gères donc les événements que tu as créés.</p>
+      {err && <div className="form-err">{err}</div>}
+      <div className="simu-cards">
+        {SIMULATIONS.map(([k, l, d]) =>
+        <button key={k} type="button" className="simu-card" onClick={() => onSimulate(k).catch((ex) => setErr(ex.message))}>
+            <span className="simu-card-title">Voir en tant que {l}</span>
+            <span className="simu-card-desc">{d}</span>
+          </button>
+        )}
+      </div>
     </div>);
 }
 

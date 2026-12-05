@@ -650,6 +650,36 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 .cat-meta{font-size:12px;color:var(--muted);}
 .cat-badge{font-size:10.5px;border:1px solid var(--border2);border-radius:5px;padding:0 6px;color:var(--muted);}
 .cat-item .oi-btn{padding:5px 9px;}
+
+/* v20 : Mon compte en onglet, articles, simulation */
+.acc-chip.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset;}
+.account-main{display:block;}
+.account-page{max-width:760px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,12px);padding:22px 24px;}
+.account-page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;}
+.account-page .panel-title{margin:0;}
+.admin-tab-account{margin-left:auto;}
+.banner-simu{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 18px;background:color-mix(in srgb,var(--warn) 18%,var(--surface));border-bottom:1px solid var(--warn);color:var(--text);font-size:13.5px;}
+.simu-actions{display:flex;align-items:center;gap:10px;}
+.simu-pick{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);}
+.simu-pick .inp{width:auto;padding:4px 8px;}
+.simu-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;}
+.simu-card{display:flex;flex-direction:column;gap:6px;text-align:left;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);cursor:pointer;transition:.15s;}
+.simu-card:hover{border-color:var(--gold);}
+.simu-card-title{font-weight:700;}
+.simu-card-desc{font-size:12.5px;color:var(--muted);line-height:1.4;}
+.gl-text{min-height:140px;resize:vertical;font-family:inherit;line-height:1.45;}
+.field-hint{font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0;}
+.article-main{display:block;}
+.article{max-width:760px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,12px);padding:22px 26px 28px;}
+.article-img{display:block;width:100%;max-height:340px;object-fit:cover;border-radius:10px;margin:16px 0 14px;border:1px solid var(--border);}
+.article-tag{display:table;margin-top:16px;}
+.article-title{font-size:28px;margin:6px 0 4px;line-height:1.2;}
+.article-when{color:var(--muted);font-size:13.5px;display:flex;align-items:center;gap:8px;margin-bottom:16px;}
+.article-body{font-size:15px;line-height:1.65;}
+.article-body p{margin:0 0 12px;white-space:normal;overflow-wrap:anywhere;}
+.article-body a{color:var(--gold);}
+.article-empty{color:var(--muted);font-style:italic;}
+.article-src{display:inline-flex;width:auto;margin-top:10px;padding-left:20px;padding-right:20px;text-decoration:none;}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -661,16 +691,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=19"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=19"></script>
-<script type="text/babel" src="data.jsx?v=19"></script>
-<script type="text/babel" src="components.jsx?v=19"></script>
-<script type="text/babel" src="accounts.jsx?v=19"></script>
-<script type="text/babel" src="admin.jsx?v=19"></script>
-<script type="text/babel" src="stats.jsx?v=19"></script>
-<script type="text/babel" src="stats-staff.jsx?v=19"></script>
-<script type="text/babel" src="organizer.jsx?v=19"></script>
-<script type="text/babel" src="public.jsx?v=19"></script>
-<script type="text/babel" src="app.jsx?v=19"></script>
+<script src="config.js?v=20"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=20"></script>
+<script type="text/babel" src="data.jsx?v=20"></script>
+<script type="text/babel" src="components.jsx?v=20"></script>
+<script type="text/babel" src="accounts.jsx?v=20"></script>
+<script type="text/babel" src="admin.jsx?v=20"></script>
+<script type="text/babel" src="stats.jsx?v=20"></script>
+<script type="text/babel" src="stats-staff.jsx?v=20"></script>
+<script type="text/babel" src="organizer.jsx?v=20"></script>
+<script type="text/babel" src="public.jsx?v=20"></script>
+<script type="text/babel" src="app.jsx?v=20"></script>
 </body>
 </html>

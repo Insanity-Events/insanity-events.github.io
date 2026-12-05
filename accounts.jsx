@@ -231,7 +231,8 @@ const DROITS = [
 ["Statistiques détaillées", "non", "non", "oui", "oui"],
 ["Réinitialiser un mot de passe", "non", "non", "membres et organisateurs", "oui"],
 ["Changer les rôles, supprimer des comptes", "non", "non", "non", "oui"],
-["Catégories d'événements, paramètres du site", "non", "non", "non", "oui"]];
+["Catégories d'événements, paramètres du site", "non", "non", "non", "oui"],
+["Simuler un autre rôle (lecture seule)", "non", "non", "non", "oui"]];
 
 function RolesTable({ moi }) {
   const cols = ["membre", "organisateur", "moderateur", "admin"];
@@ -248,7 +249,7 @@ function RolesTable({ moi }) {
           )}
         </tbody>
       </table>
-      <p className="admin-help">Le rôle par défaut d'un nouveau compte est <strong>Organisateur</strong>. Seul l'administrateur change les rôles.</p>
+      <p className="admin-help">Le rôle par défaut d'un nouveau compte est <strong>Membre</strong>. Seul l'administrateur change les rôles.</p>
     </div>);
 }
 
@@ -280,7 +281,19 @@ function A11yOptions({ prefs, onSave }) {
     </div>);
 }
 
-function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd, onDeleteSelf, prefs, onSavePrefs }) {
+// Mon compte en onglet (page) plutôt qu'en fenêtre
+function AccountPageFrame({ title, onClose, children }) {
+  return (
+    <div className="account-page">
+      <div className="account-page-head">
+        <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{title}</h2>
+        {onClose && <button type="button" className="oi-btn" onClick={onClose}>← Retour au planning</button>}
+      </div>
+      {children}
+    </div>);
+}
+
+function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, onChangeCode, startPwd, onDeleteSelf, prefs, onSavePrefs, page }) {
   const [suppr, setSuppr] = React.useState(null); // {mdp, ok}
   const [supprErr, setSupprErr] = React.useState("");
   async function supprimer(e) {
@@ -310,8 +323,10 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
     try {await onSaveChar(edit);setEdit(null);} catch (ex) {setErr(ex.message);}
   }
 
+  const titre = edit ? edit.id ? "Modifier le personnage" : "Nouveau personnage" : "Mon compte";
+  const Cadre = page ? AccountPageFrame : Modal;
   return (
-    <Modal title={edit ? edit.id ? "Modifier le personnage" : "Nouveau personnage" : "Mon compte"} onClose={onClose}>
+    <Cadre title={titre} onClose={onClose}>
       {edit ?
       <form onSubmit={save}>
           <CharacterFields value={edit} onChange={setEdit} />
@@ -416,7 +431,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
           </details>
         </>
       }
-    </Modal>);
+    </Cadre>);
 
 }
 
