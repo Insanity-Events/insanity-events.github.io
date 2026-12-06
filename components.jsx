@@ -3,15 +3,25 @@ const { useState, useMemo, useEffect, useRef } = React;
 
 const MONTHS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const WEEKDAYS_FR = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 
 function parseISO(iso) {const [y, m, d] = iso.split("-").map(Number);return new Date(y, m - 1, d);}
-function fmtLong(iso) {const d = parseISO(iso);const wd = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][d.getDay()];return `${wd} ${d.getDate()} ${MONTHS_FR[d.getMonth()]}`;}
+function fmtLong(iso, an) {const d = parseISO(iso);const wd = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][d.getDay()];return `${wd} ${d.getDate()} ${MONTHS_FR[d.getMonth()]}` + (an ? " " + d.getFullYear() : "");}
 function fmtHours(e) {
   if (e.endDate && e.endDate !== e.date && e.endTime) {
     const lendemain = window.isoDate(new Date(parseISO(e.date).getTime() + 86400000)) === e.endDate && e.endTime < e.time;
-    return lendemain ? e.time + " – " + e.endTime : e.time + " → " + fmtShort(e.endDate) + " " + e.endTime;
+    // sur plusieurs jours : l'année est toujours précisée
+    return lendemain ? e.time + " – " + e.endTime : e.time + " → " + fmtShort(e.endDate, true) + " · " + e.endTime;
   }
   return e.endTime ? e.time + " – " + e.endTime : e.time;
+}
+// Événement sur plusieurs jours (hors simple passage de minuit)
+function multiJours(e) {return lastDay(e) !== e.date;}
+// « sam. 5 déc. 2026 · 21:00 → dim. 31 janv. 2027 · 23:00 » ou « ven. 12 déc. · 21:00 → 23:00 »
+function fmtPeriode(e) {
+  const jour = (iso, an) => {const d = parseISO(iso);return JOURS_COURTS[d.getDay()] + " " + fmtShort(iso, an);};
+  if (multiJours(e)) return jour(e.date, true) + " · " + e.time + " → " + jour(lastDay(e), true) + (e.endTime ? " · " + e.endTime : "");
+  return jour(e.date) + " · " + e.time + (e.endTime ? " → " + e.endTime : "");
 }
 // L'événement occupe-t-il ce jour ? (événements sur plusieurs jours)
 function covers(e, iso) {
@@ -23,7 +33,7 @@ function lastDay(e) {
 }
 // abréviations françaises usuelles des mois
 const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-function fmtShort(iso) {const d = parseISO(iso);return `${d.getDate()} ${MOIS_COURTS[d.getMonth()]}`;}
+function fmtShort(iso, an) {const d = parseISO(iso);return `${d.getDate()} ${MOIS_COURTS[d.getMonth()]}` + (an ? " " + d.getFullYear() : "");}
 function todayISO() {const d = new Date();return window.isoDate(d);}
 
 // roster counts ------------------------------------------------
@@ -61,6 +71,14 @@ function RoleChip({ role, count }) {
 
 }
 
+// Icône du rôle (tank / soigneur / DPS) affichée dans les groupes à la place de la spécialisation
+function RoleIcon({ role, spec }) {
+  const r = window.ROLES[role];
+  if (!r) return <span className="rm-spec">{spec}</span>;
+  const label = r.label + (spec ? " — " + spec : "");
+  return <span className="rm-role" style={{ color: r.color, borderColor: r.color + "55", background: r.color + "1A" }} title={label} aria-label={label} role="img">{r.glyph}</span>;
+}
+
 function CapBar({ count, cap }) {
   const pct = cap ? Math.min(100, Math.round(count / cap * 100)) : 0;
   const full = cap && count >= cap;
@@ -72,76 +90,175 @@ function CapBar({ count, cap }) {
 
 }
 
-// ---- Calendar ----
-function Calendar({ events, month, onMonth, selectedDate, onSelectDate }) {
-  const first = new Date(month.getFullYear(), month.getMonth(), 1);
-  const startWd = (first.getDay() + 6) % 7; // monday-first
-  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  // Couloirs : chaque événement garde la même ligne sur tous ses jours (pour suivre les événements sur plusieurs jours)
-  const lanes = useMemo(() => {
-    const tri = [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-    const finCouloir = [];
-    const res = {};
-    tri.forEach((e) => {
-      let l = finCouloir.findIndex((f) => f < e.date);
-      if (l < 0) {l = finCouloir.length;finCouloir.push("");}
-      finCouloir[l] = lastDay(e);
-      res[e.id] = l;
-    });
-    return res;
-  }, [events]);
-  const MAX_LIGNES = 3;
+// ---- Calendrier : vue semaine, mois ou année ----
+const ECHELLES_CAL = [["semaine", "Semaine"], ["mois", "Mois"], ["annee", "Année"]];
+function ajoutJours(iso, n) {const d = parseISO(iso);d.setDate(d.getDate() + n);return window.isoDate(d);}
+function lundiDe(iso) {const d = parseISO(iso);return ajoutJours(iso, -((d.getDay() + 6) % 7));}
+// Couloirs : un événement garde la même ligne sur tous ses jours
+function couloirs(events) {
+  const tri = [...events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const fins = [], res = {};
+  tri.forEach((e) => {
+    let l = fins.findIndex((f) => f < e.date);
+    if (l < 0) {l = fins.length;fins.push("");}
+    fins[l] = lastDay(e);res[e.id] = l;
+  });
+  return res;
+}
+const triEv = (a, b) => (a.date + a.time).localeCompare(b.date + b.time);
 
-  const cells = [];
-  for (let i = 0; i < startWd; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
-  while (cells.length % 7 !== 0) cells.push(null);
-
+function CalendarView({ events, scale, onScale, anchor, onAnchor, onOpen, mode, onMode }) {
   const today = todayISO();
-
+  const a = parseISO(anchor);
+  function deplacer(dir) {
+    if (dir === 0) return onAnchor(today);
+    if (scale === "semaine") return onAnchor(ajoutJours(anchor, 7 * dir));
+    if (scale === "annee") return onAnchor(window.isoDate(new Date(a.getFullYear() + dir, a.getMonth(), 1)));
+    onAnchor(window.isoDate(new Date(a.getFullYear(), a.getMonth() + dir, 1)));
+  }
+  let titre;
+  if (scale === "semaine") {
+    const l = lundiDe(anchor), d = ajoutJours(l, 6);
+    const pl = parseISO(l), pd = parseISO(d);
+    titre = "Semaine du " + pl.getDate() + (pl.getMonth() !== pd.getMonth() ? " " + MOIS_COURTS[pl.getMonth()] : "") + (pl.getFullYear() !== pd.getFullYear() ? " " + pl.getFullYear() : "") + " au " + fmtShort(d, true);
+  } else if (scale === "annee") titre = String(a.getFullYear());else
+  titre = MONTHS_FR[a.getMonth()] + " " + a.getFullYear();
+  const unite = scale === "semaine" ? "Semaine" : scale === "annee" ? "Année" : "Mois";
   return (
-    <div className="cal">
-      <div className="cal-head">
-        <div className="cal-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{MONTHS_FR[month.getMonth()]} <span className="cal-year">{month.getFullYear()}</span></div>
-        <div className="cal-nav">
-          <button className="iconbtn" onClick={() => onMonth(-1)} aria-label="Mois précédent">‹</button>
-          <button className="iconbtn" onClick={() => onMonth(0)}>Aujourd'hui</button>
-          <button className="iconbtn" onClick={() => onMonth(1)} aria-label="Mois suivant">›</button>
+    <div className={"calv calv-" + scale}>
+      <div className="calv-head">
+        <div className="calv-nav">
+          <button type="button" className="iconbtn" onClick={() => deplacer(-1)} aria-label={unite + " précédent" + (scale === "semaine" || scale === "annee" ? "e" : "")}>‹</button>
+          <button type="button" className="iconbtn" onClick={() => deplacer(0)}>Aujourd'hui</button>
+          <button type="button" className="iconbtn" onClick={() => deplacer(1)} aria-label={unite + " suivant" + (scale === "semaine" || scale === "annee" ? "e" : "")}>›</button>
+          <h2 className="calv-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{titre}</h2>
+        </div>
+        <div className="calv-tools">
+          <div className="seg calv-scale" role="group" aria-label="Échelle du calendrier">
+            {ECHELLES_CAL.map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (scale === k ? " on" : "")} onClick={() => onScale(k)}>{l}</button>)}
+          </div>
+          <ModeSwitch mode={mode} onMode={onMode} />
         </div>
       </div>
-      <div className="cal-grid cal-wd">
-        {WEEKDAYS_FR.map((w) => <div key={w} className="cal-wdcell">{w}</div>)}
-      </div>
-      <div className="cal-grid">
-        {cells.map((d, i) => {
-          if (d == null) return <div key={i} className="cal-cell empty"></div>;
-          const iso = window.isoDate(new Date(month.getFullYear(), month.getMonth(), d));
-          const evs = events.filter((e) => covers(e, iso));
-          const lignes = [];
-          evs.forEach((e) => {if (lanes[e.id] < MAX_LIGNES) lignes[lanes[e.id]] = e;});
-          const caches = evs.filter((e) => lanes[e.id] >= MAX_LIGNES).length;
-          const isToday = iso === today;
-          const isSel = iso === selectedDate;
-          return (
-            <button key={i} className={"cal-cell" + (isToday ? " today" : "") + (isSel ? " sel" : "") + (evs.length ? " has" : "")}
-            onClick={() => onSelectDate(iso)}>
-              <span className="cal-num">{d}</span>
-              <span className="cal-lines">
-                {Array.from({ length: Math.min(MAX_LIGNES, Math.max(lignes.length, 0)) }).map((_, l) => {
-                  const e = lignes[l];
-                  if (!e) return <span key={l} className="cal-line vide"></span>;
-                  const debut = e.date === iso, fin = lastDay(e) === iso;
-                  return <span key={l} className={"cal-line" + (debut ? " debut" : "") + (fin ? " fin" : "") + (e.cancelled ? " annule" : "")}
-                  title={e.title + " — " + window.fmtHours(e)} style={{ background: window.EVENT_TYPES[e.type].accent }}></span>;
-                })}
-                {caches > 0 && <span className="cal-more">+{caches}</span>}
-              </span>
-            </button>);
-
-        })}
+      {scale === "semaine" && <CalSemaine events={events} anchor={anchor} today={today} onOpen={onOpen} />}
+      {scale === "mois" && <CalMois events={events} anchor={anchor} today={today} onOpen={onOpen} onDay={(iso) => {onAnchor(iso);onScale("semaine");}} />}
+      {scale === "annee" && <CalAnnee events={events} year={a.getFullYear()} today={today}
+      onMonth={(iso) => {onAnchor(iso);onScale("mois");}} onDay={(iso) => {onAnchor(iso);onScale("semaine");}} />}
+      <div className="calv-legend">
+        {Object.entries(window.EVENT_TYPES).map(([k, t]) => <span key={k} className="calv-leg"><span className="calv-leg-dot" style={{ background: t.accent }}></span>{t.label}</span>)}
       </div>
     </div>);
+}
 
+function CalBarre({ e, iso, avecTitre, onOpen }) {
+  const t = window.EVENT_TYPES[e.type] || { accent: "#888", color: "#888" };
+  const debut = e.date === iso, fin = lastDay(e) === iso;
+  return (
+    <button type="button" className={"calv-bar" + (debut ? " debut" : "") + (fin ? " fin" : "") + (e.cancelled ? " annule" : "") + (e.hidden ? " passe" : "")}
+    style={{ background: t.color + "33", borderColor: t.accent, color: "var(--text)" }}
+    title={e.title + " — " + fmtPeriode(e) + (e.cancelled ? " (annulé)" : "")} onClick={(ev) => {ev.stopPropagation();onOpen(e);}}>
+      {avecTitre ? <><span className="calv-bar-time">{debut ? e.time : "…"}</span> {e.title}</> : " "}
+    </button>);
+}
+
+function CalMois({ events, anchor, today, onOpen, onDay }) {
+  const a = parseISO(anchor);
+  const premier = window.isoDate(new Date(a.getFullYear(), a.getMonth(), 1));
+  const dernier = window.isoDate(new Date(a.getFullYear(), a.getMonth() + 1, 0));
+  const debutGrille = lundiDe(premier);
+  const semaines = [];
+  for (let l = debutGrille; l <= dernier; l = ajoutJours(l, 7)) semaines.push(l);
+  const visibles = events.filter((e) => e.date <= ajoutJours(semaines[semaines.length - 1], 6) && lastDay(e) >= debutGrille);
+  const lanes = useMemo(() => couloirs(visibles), [events, anchor]);
+  const MAX = 3;
+  return (
+    <div className="calm">
+      <div className="calm-wd">{WEEKDAYS_FR.map((w) => <div key={w}>{w}</div>)}</div>
+      {semaines.map((l) =>
+      <div key={l} className="calm-week">
+          {Array.from({ length: 7 }).map((_, k) => {
+          const iso = ajoutJours(l, k);
+          const dans = iso.slice(0, 7) === premier.slice(0, 7);
+          const evs = visibles.filter((e) => covers(e, iso));
+          const lignes = [];
+          evs.forEach((e) => {if (lanes[e.id] < MAX) lignes[lanes[e.id]] = e;});
+          const caches = evs.filter((e) => lanes[e.id] >= MAX).length;
+          return (
+            <div key={iso} className={"calm-day" + (dans ? "" : " hors") + (iso === today ? " today" : "")} data-iso={iso}>
+                <button type="button" className="calm-num" onClick={() => onDay(iso)} title="Voir la semaine">{parseISO(iso).getDate()}</button>
+                <div className="calm-bars">
+                  {Array.from({ length: Math.min(MAX, lignes.length) }).map((_, i) => lignes[i] ?
+                <CalBarre key={i} e={lignes[i]} iso={iso} avecTitre={lignes[i].date === iso || k === 0} onOpen={onOpen} /> :
+                <span key={i} className="calv-bar vide"></span>)}
+                  {caches > 0 && <button type="button" className="calm-more" onClick={() => onDay(iso)}>+{caches} autre{caches > 1 ? "s" : ""}</button>}
+                </div>
+              </div>);
+        })}
+        </div>
+      )}
+    </div>);
+}
+
+function CalSemaine({ events, anchor, today, onOpen }) {
+  const l = lundiDe(anchor);
+  const jours = Array.from({ length: 7 }).map((_, k) => ajoutJours(l, k));
+  return (
+    <div className="calw">
+      {jours.map((iso, k) => {
+        const d = parseISO(iso);
+        const evs = events.filter((e) => covers(e, iso)).sort((x, y) => (x.date < iso ? "0" : "1" + x.time).localeCompare(y.date < iso ? "0" : "1" + y.time));
+        return (
+          <div key={iso} className={"calw-day" + (iso === today ? " today" : "")} data-iso={iso}>
+            <div className="calw-head"><span className="calw-wd">{WEEKDAYS_FR[k]}</span><span className="calw-num">{d.getDate()}</span><span className="calw-month">{MOIS_COURTS[d.getMonth()]}</span></div>
+            <div className="calw-list">
+              {evs.length === 0 && <div className="calw-empty">—</div>}
+              {evs.map((e) => {
+                const t = window.EVENT_TYPES[e.type] || { color: "#888", accent: "#888" };
+                const { total } = rosterCounts(e);
+                const suite = e.date < iso, continue_ = lastDay(e) > iso;
+                const heure = suite ? continue_ ? "toute la journée" : "→ " + (e.endTime || "fin") : e.time + (e.endTime && !continue_ ? " – " + e.endTime : continue_ ? " →" : "");
+                return (
+                  <button type="button" key={e.id} className={"calw-ev" + (e.cancelled ? " annule" : "") + (e.hidden ? " passe" : "")} style={{ borderLeftColor: t.accent }}
+                  onClick={() => onOpen(e)} title={e.title + " — " + fmtPeriode(e)}>
+                    <span className="calw-time">{heure}</span>
+                    <span className="calw-title">{e.title}</span>
+                    <span className="calw-meta"><TypeTag type={e.type} small /><span>{total}{e.cap ? "/" + e.cap : ""}</span>{e.cancelled && <span className="cancel-badge">Annulé</span>}</span>
+                  </button>);
+              })}
+            </div>
+          </div>);
+      })}
+    </div>);
+}
+
+function CalAnnee({ events, year, today, onMonth, onDay }) {
+  return (
+    <div className="caly">
+      {Array.from({ length: 12 }).map((_, m) => {
+        const premier = window.isoDate(new Date(year, m, 1));
+        const nb = new Date(year, m + 1, 0).getDate();
+        const decal = (new Date(year, m, 1).getDay() + 6) % 7;
+        const evMois = events.filter((e) => e.date <= window.isoDate(new Date(year, m, nb)) && lastDay(e) >= premier);
+        return (
+          <div key={m} className="caly-month">
+            <button type="button" className="caly-title" onClick={() => onMonth(premier)}>{MONTHS_FR[m]} <span className="caly-count">{evMois.length || ""}</span></button>
+            <div className="caly-grid">
+              {WEEKDAYS_FR.map((w) => <span key={w} className="caly-wd">{w[0]}</span>)}
+              {Array.from({ length: decal }).map((_, i) => <span key={"v" + i}></span>)}
+              {Array.from({ length: nb }).map((_, i) => {
+                const iso = window.isoDate(new Date(year, m, i + 1));
+                const evs = evMois.filter((e) => covers(e, iso));
+                return (
+                  <button type="button" key={iso} className={"caly-day" + (evs.length ? " has" : "") + (iso === today ? " today" : "")} data-iso={iso}
+                  title={evs.length ? evs.map((e) => e.title + " — " + fmtPeriode(e)).join("\n") : undefined} onClick={() => onDay(iso)}>
+                    {i + 1}
+                    {evs.length > 0 && <span className="caly-marks">{evs.slice(0, 3).map((e) => <span key={e.id} style={{ background: (window.EVENT_TYPES[e.type] || {}).accent }}></span>)}</span>}
+                  </button>);
+              })}
+            </div>
+          </div>);
+      })}
+    </div>);
 }
 
 // ---- Event list item ----
@@ -154,7 +271,7 @@ function EventRow({ event, active, onClick }) {
       <div className="er-main">
         <div className="er-top">
           <TypeTag type={event.type} small />
-          <span className="er-date">{fmtShort(event.date)} · {fmtHours(event)}</span>
+          <span className="er-date">{fmtShort(event.date, multiJours(event))} · {fmtHours(event)}</span>
         </div>
         <div className="er-title">{event.title}{event.cancelled && <span className="cancel-badge">Annulé</span>}{event.hidden && <span className="cancel-badge ended">Terminé</span>}</div>
         <div className="er-roles">
@@ -434,7 +551,7 @@ function RosterMember({ s, dim, rank }) {
       <span className="rm-manual" title="Inscrit via le lien unique (pas de compte sur le site)">🔗</span> :
       <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>)}
       {s.comment && <span className="rm-comment" title={s.comment}>💬</span>}
-      <span className="rm-spec">{s.spec}</span>
+      <RoleIcon role={s.role} spec={s.spec} />
     </div>);
 
 }
@@ -1044,7 +1161,7 @@ function EndedNotice({ event }) {
     <div className="ended-notice">
       <div className="ended-icon">⌛</div>
       <h2 className="ended-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Cet événement est terminé</h2>
-      <p>« {event.title} » s'est terminé le {fmtLong(lastDay(event))}{event.endTime ? " à " + event.endTime : ""}. Il n'est plus consultable.</p>
+      <p>« {event.title} » s'est terminé le {fmtLong(lastDay(event), multiJours(event))}{event.endTime ? " à " + event.endTime : ""}. Il n'est plus consultable.</p>
       <p>Si tu as des questions à son sujet, rapproche-toi de l'équipe de modération ou de l'administrateur.</p>
     </div>);
 }
@@ -1115,7 +1232,6 @@ function ArticleView({ article, onBack, backLabel = "← Retour au planning" }) 
 }
 
 // ---- « S'inscrire à un événement » : liste de tous les événements ouverts aux inscriptions ----
-const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 function EventListing({ events, onOpen, mode, onMode }) {
   const [type, setType] = useState("tous");
   const [nonInscrit, setNonInscrit] = useState(false);
@@ -1168,28 +1284,37 @@ function ModeSwitch({ mode, onMode }) {
     </div>);
 }
 
+function DateCarre({ iso, an, fin }) {
+  const d = parseISO(iso);
+  return (
+    <span className={"lr-date" + (fin ? " fin" : "")} title={fmtLong(iso, true)}>
+      <span className="lr-day">{JOURS_COURTS[d.getDay()]}</span>
+      <span className="lr-num">{d.getDate()}</span>
+      <span className="lr-month">{MOIS_COURTS[d.getMonth()]}</span>
+      {an && <span className="lr-year">{d.getFullYear()}</span>}
+    </span>);
+}
+
 function ListingRow({ event, onOpen }) {
   const t = window.EVENT_TYPES[event.type] || { color: "#888" };
   const { total, bench } = rosterCounts(event);
   const mine = event.signups.filter((s) => s.mine);
-  const d = parseISO(event.date);
+  const multi = multiJours(event);
   const complet = event.cap > 0 && total >= event.cap;
   const pct = event.cap > 0 ? Math.min(100, Math.round(total / event.cap * 100)) : 0;
-  const details = [event.zone && event.zone !== event.title ? event.zone : "", event.difficulty].filter(Boolean).join(" · ");
   return (
     <div className="listing-row" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => {if (e.key === "Enter" || e.key === " ") {e.preventDefault();onOpen();}}}>
       <div className="er-spine" style={{ background: t.color }}></div>
-      <div className="lr-date">
-        <span className="lr-day">{JOURS_COURTS[d.getDay()]}</span>
-        <span className="lr-num">{d.getDate()}</span>
-        <span className="lr-month">{MOIS_COURTS[d.getMonth()]}</span>
+      <div className="lr-dates">
+        <DateCarre iso={event.date} an={multi} />
+        {multi && <><span className="lr-arrow" aria-hidden="true">→</span><DateCarre iso={lastDay(event)} an fin /></>}
       </div>
       <div className="lr-main">
-        <div className="lr-top"><TypeTag type={event.type} small /><span className="er-date">{fmtHours(event)}</span>
-          {event.faction && event.faction !== "both" && event.faction !== "Les deux" && <span className="lr-faction" style={{ color: FACTION_COLORS[event.faction] || "inherit" }}>{event.faction}</span>}
+        <div className="lr-l1"><TypeTag type={event.type} small /><span className="lr-title">{event.title}</span>
+          {event.faction && <span className="lr-faction" style={{ color: FACTION_COLORS[event.faction] || "inherit" }}>{event.faction}</span>}
         </div>
-        <div className="lr-title">{event.title}</div>
-        <div className="lr-meta">{details && <span>{details}</span>}{event.organizer && <span>par {event.organizer}</span>}{event.ilvl > 0 && <span>ilvl {event.ilvl}+</span>}</div>
+        <div className="lr-l2">{fmtPeriode(event)}</div>
+        <div className="lr-l3">Organisateur : <span className="lr-orga">{event.organizer || "—"}</span></div>
       </div>
       <div className="lr-places">
         <span className="lr-count">{total}{event.cap ? " / " + event.cap : ""}<span className="lr-count-label"> inscrit{total > 1 ? "s" : ""}</span></span>
@@ -1211,6 +1336,6 @@ Object.assign(window, {
   GlobalBanner, fmtGlobal, ArticleView, EventListing, ModeSwitch,
   fmtHours, eventGroups, covers, lastDay, JournalButton, ActivityFeed, EndedNotice,
   ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
-  Calendar, EventRow, RosterView, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
+  CalendarView, EventRow, RosterView, multiJours, fmtPeriode, RoleIcon, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });

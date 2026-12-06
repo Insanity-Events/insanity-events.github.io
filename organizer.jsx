@@ -274,7 +274,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
                 <div className="oi-main">
                   <div className="oi-top">
                     <window.TypeTag type={ev.type} small />
-                    <span className="oi-date">{window.fmtShort(ev.date)} · {window.fmtHours(ev)}</span>
+                    <span className="oi-date">{window.fmtShort(ev.date, window.multiJours(ev))} · {window.fmtHours(ev)}</span>
                   </div>
                   <button type="button" className="oi-title oi-link" title="Ouvrir l'événement" onClick={() => onOpen && onOpen(ev)}>{ev.title}{ev.cancelled && <span className="cancel-badge">Annulé</span>}</button>
                   <div className="oi-meta">

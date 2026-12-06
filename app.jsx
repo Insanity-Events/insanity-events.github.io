@@ -108,9 +108,11 @@ function App() {
   const [weakPwd, setWeakPwd] = uS(false);
   const [accountPwd, setAccountPwd] = uS(false);
   const [view, setView] = uS("member");
-  const [month, setMonth] = uS(() => {const d = new Date();return new Date(d.getFullYear(), d.getMonth(), 1);});
   const [selId, setSelId] = uS(null);
-  const [selDate, setSelDate] = uS(null);
+  // calendrier : échelle (semaine / mois / année) gardée pour l'onglet, et date de référence
+  const [calScale, setCalScaleState] = uS(() => {try {return ["semaine", "mois", "annee"].includes(sessionStorage.getItem("wow_cal_scale")) ? sessionStorage.getItem("wow_cal_scale") : "mois";} catch (e) {return "mois";}});
+  function setCalScale(v) {setCalScaleState(v);try {sessionStorage.setItem("wow_cal_scale", v);} catch (e) {}}
+  const [calAnchor, setCalAnchor] = uS(() => window.todayISO());
   const [prefs, setPrefs] = uS(loadPrefs);
   const [globals, setGlobals] = uS([]);
   const [compteSupprime, setCompteSupprime] = uS(false);
@@ -188,26 +190,24 @@ function App() {
   }, [events]);
 
   const selected = events.find((e) => e.id === selId) || null;
-  const monthEvents = uM(() => events.filter((e) => {const d = window.parseISO(e.date);return d.getFullYear() === month.getFullYear() && d.getMonth() === month.getMonth();}).
-  sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events, month]);
-
-  function changeMonth(dir) {
-    if (dir === 0) {const d = new Date();setMonth(new Date(d.getFullYear(), d.getMonth(), 1));return;}
-    setMonth((m) => new Date(m.getFullYear(), m.getMonth() + dir, 1));
-  }
-  function selectDate(iso) {
-    setSelDate(iso);
-    const evs = events.filter((e) => window.covers(e, iso)).sort((a, b) => a.time.localeCompare(b.time));
-    if (evs.length) setSelId(evs[0].id);
-  }
-  function pickEvent(ev) {setSelId(ev.id);setSelDate(ev.date);}
   function openEvent(ev) {
-    const d = window.parseISO(ev.date);
-    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
-    pickEvent(ev);setView("member");
-    if (memberMode !== "calendrier") setMemberMode("fiche");
+    setSelId(ev.id);setCalAnchor(ev.date);setView("member");setMemberMode("fiche");
     try {window.scrollTo({ top: 0, behavior: "smooth" });} catch (e) {}
   }
+  // lien direct vers un événement : …/#evenement=<id>
+  uE(() => {
+    function depuisAdresse() {
+      const m = /^#evenement=([\w-]+)$/.exec(location.hash || "");
+      if (!m || !me) return;
+      const ev = events.find((e) => e.id === m[1]);
+      if (!ev) return;
+      openEvent(ev);
+      try {history.replaceState(null, "", location.pathname + location.search);} catch (e) {}
+    }
+    depuisAdresse();
+    window.addEventListener("hashchange", depuisAdresse);
+    return () => window.removeEventListener("hashchange", depuisAdresse);
+  }, [events, !!me]);
 
   // ---- actions ----
   async function auth(mode, nom, code, invite) {
@@ -226,7 +226,7 @@ function App() {
   async function createEvent(payload) {
     const data = await act("creerEvenement", { evenement: payload });
     setSelId(data.evenementId);
-    const d = window.parseISO(payload.date);setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    setCalAnchor(payload.date);
   }
   const updateEvent = (id, payload) => act("modifierEvenement", { id, evenement: payload });
   const deleteEvent = (id) => act("supprimerEvenement", { id });
@@ -370,37 +370,17 @@ function App() {
       memberMode === "fiche" ?
       <main className="organizer-main fiche-main">
           <div className="fiche-bar">
-            <button type="button" className="oi-btn" onClick={() => setMemberMode(getMode())}>← Tous les événements</button>
-            <window.ModeSwitch mode="liste" onMode={(m) => setMemberMode(m)} />
+            <button type="button" className="oi-btn" onClick={() => setMemberMode(getMode())}>{getMode() === "calendrier" ? "← Retour au calendrier" : "← Tous les événements"}</button>
+            <window.ModeSwitch mode={getMode()} onMode={(m) => setMemberMode(m)} />
           </div>
           {selected ? <EventDetail event={selected} me={me} busy={busy} onAuth={auth} groupActions={groupActions}
         onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)} loadActivity={(id) => api("activiteEvenement", { evenementId: id })} loadJournal={(id) => api("journalEvenement", { evenementId: id })} /> :
         <div className="empty-detail">Cet événement n'existe plus.</div>}
         </main> :
 
-      <main className="member">
-          <section className="col-left">
-            <window.ModeSwitch mode="calendrier" onMode={setMemberMode} />
-            <window.Calendar events={events} month={month} onMonth={changeMonth}
-          selectedDate={selDate} onSelectDate={selectDate} />
-            <div className="evlist">
-              <div className="evlist-head">
-                <span className="evlist-title">{window.MONTHS_FR[month.getMonth()]} · {monthEvents.length} événement{monthEvents.length > 1 ? "s" : ""}</span>
-              </div>
-              <div className="evlist-items">
-                {monthEvents.length === 0 && <div className="evlist-empty">Aucun événement ce mois-ci.</div>}
-                {monthEvents.map((ev) =>
-              <window.EventRow key={ev.id} event={ev} active={ev.id === selId} onClick={() => pickEvent(ev)} />
-              )}
-              </div>
-            </div>
-          </section>
-
-          <section className="col-right">
-            {selected ? <EventDetail event={selected} me={me} busy={busy} onAuth={auth} groupActions={groupActions}
-          onSubmit={(data) => submitSignup(selected, data)} onWithdraw={(id) => withdraw(selected, id)}  loadActivity={(id) => api("activiteEvenement", { evenementId: id })} loadJournal={(id) => api("journalEvenement", { evenementId: id })} /> :
-          <div className="empty-detail">Aucun événement programmé pour le moment.</div>}
-          </section>
+      <main className="organizer-main calendar-main">
+          <window.CalendarView events={events} scale={calScale} onScale={setCalScale} anchor={calAnchor} onAnchor={setCalAnchor}
+        onOpen={openEvent} mode="calendrier" onMode={setMemberMode} />
         </main>
       }
 
@@ -437,7 +417,7 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
       <div className="detail-head" style={{ borderColor: t.color + "40" }}>
         <div className="dh-top">
           <window.TypeTag type={event.type} />
-          <span className="dh-date">{window.fmtLong(event.date)} · {window.fmtHours(event)}</span>
+          <span className="dh-date">{window.fmtLong(event.date, window.multiJours(event))} · {window.fmtHours(event)}</span>
           {event.organizer && <span className="dh-org">organisé par <strong>{event.organizer}</strong></span>}
         </div>
         <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}{event.cancelled && <span className="cancel-badge big">Annulé</span>}</h1>
