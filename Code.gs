@@ -437,7 +437,7 @@ const ACTIONS = {
     const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
     if (!ev) fail_('Événement introuvable.');
     if (ev.statut === 'annule') fail_('Cet événement est annulé.');
-    if (!ROLES_STAFF.includes(moi.role) && finEvenement_(ev) < maintenantParis_()) fail_('Cet événement est terminé.');
+    if (finEvenement_(ev) < maintenantParis_()) fail_('Cet événement est terminé.');
     let persoId = req.persoId;
     if (!persoId && req.perso) persoId = creerOuMajPerso_(moi, req.perso).id;
     const perso = rows_('Personnages').find((p) => p.id === persoId && p.compte_id === moi.id);
@@ -505,6 +505,8 @@ const ACTIONS = {
 
   // Joueur sans compte ajouté à la main par l'organisateur (création ou modification via inscriptionId).
   ajouterJoueurManuel(req) {
+const evFin = rows_('Evenements').find((e) => e.id === req.evenementId);
+if (evFin && !req.inscriptionId && finEvenement_(evFin) < maintenantParis_()) fail_('Cet événement est terminé.');
     const moi = exigeRole_(req, ROLES_ORGA);
     const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
     if (!ev) fail_('Événement introuvable.');
@@ -540,7 +542,7 @@ const ACTIONS = {
 
   inscrireParLien(req) {
     const ev = evenementDuLien_(req.lien);
-    if (ev.date < aujourdhui_()) fail_('Cet événement est terminé.');
+    if (finEvenement_(ev) < maintenantParis_()) fail_('Cet événement est terminé.');
     if (ev.statut === 'annule') fail_('Cet événement est annulé.');
     const d = lireJoueurManuel_(req, ev);
     let existante = null;
@@ -923,7 +925,7 @@ const ACTIONS = {
     return etat_(moi);
   },
 
-  // Pointage de la présence réelle (après l'événement) : present | retard | absent | ''
+  // Pointage de la présence réelle (après l'événement) : present (+1) | retard prévenu (0) | retard_np = retard non prévenu (-1) | absent | ''
   pointer(req) {
     const moi = exigeRole_(req, ROLES_ORGA);
     const ev = rows_('Evenements').find((e) => e.id === req.evenementId);
@@ -933,7 +935,7 @@ const ACTIONS = {
       const ins = rows_('Inscriptions').find((i) => i.id === req.inscriptionId && i.evenement_id === ev.id);
       if (!ins) fail_('Inscription introuvable.');
       const p = String(req.pointage || '');
-      if (['', 'present', 'retard', 'absent'].indexOf(p) < 0) fail_('Pointage invalide.');
+      if (['', 'present', 'retard', 'retard_np', 'absent'].indexOf(p) < 0) fail_('Pointage invalide.');
       JOURNAL.details.avant = ins.pointage || '';
       ins.pointage = p;
       update_('Inscriptions', ins._row, ins);
