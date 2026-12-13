@@ -1115,6 +1115,13 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 .simu-rapide{margin-left:0;}
 .admin-page{display:flex;flex-direction:column;gap:18px;}
 .admin-page > .stats-head{margin-bottom:8px;}
+
+/* v30 : lignes de joueurs adaptatives (outils sur la même ligne quand la place le permet) */
+.gm-row:has(.gm-tools){flex-wrap:wrap;row-gap:4px;}
+.gm-row:has(.gm-tools) .rmember{flex:1 1 150px;}
+.gm-tools{flex:0 0 auto;flex-basis:auto;margin-left:auto;justify-content:flex-end;align-items:center;}
+.gm-row:has(.group-pick){padding-bottom:4px;}
+.gm-tools .status-pick,.gm-tools .group-pick{height:26px;flex-basis:auto;}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -1126,16 +1133,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=29"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=29"></script>
-<script type="text/babel" src="data.jsx?v=29"></script>
-<script type="text/babel" src="components.jsx?v=29"></script>
-<script type="text/babel" src="accounts.jsx?v=29"></script>
-<script type="text/babel" src="admin.jsx?v=29"></script>
-<script type="text/babel" src="stats.jsx?v=29"></script>
-<script type="text/babel" src="stats-staff.jsx?v=29"></script>
-<script type="text/babel" src="organizer.jsx?v=29"></script>
-<script type="text/babel" src="public.jsx?v=29"></script>
-<script type="text/babel" src="app.jsx?v=29"></script>
+<script src="config.js?v=30"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=30"></script>
+<script type="text/babel" src="data.jsx?v=30"></script>
+<script type="text/babel" src="components.jsx?v=30"></script>
+<script type="text/babel" src="accounts.jsx?v=30"></script>
+<script type="text/babel" src="admin.jsx?v=30"></script>
+<script type="text/babel" src="stats.jsx?v=30"></script>
+<script type="text/babel" src="stats-staff.jsx?v=30"></script>
+<script type="text/babel" src="organizer.jsx?v=30"></script>
+<script type="text/babel" src="public.jsx?v=30"></script>
+<script type="text/babel" src="app.jsx?v=30"></script>
 </body>
 </html>
