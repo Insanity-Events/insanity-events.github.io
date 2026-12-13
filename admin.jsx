@@ -49,7 +49,7 @@ function AdminPanel(props) {
         {tab === "code" && <AdminCode {...props} />}
         {tab === "globaux" && <AdminGlobaux {...props} />}
         {tab === "categories" && isAdmin && <AdminCategories {...props} />}
-        {tab === "reglages" && isAdmin && <div className="reglages-grid"><AdminParametres {...props} /><AdminBareme {...props} /></div>}
+        {tab === "reglages" && isAdmin && <div className="reglages-grid"><AdminParametres {...props} /><AdminBareme {...props} /><AdminSauvegarde /></div>}
       </div>
     </div>
     </div>);
@@ -713,6 +713,36 @@ function AdminBareme({ site, busy, onSaveBareme }) {
       {err && <div className="form-err">{err}</div>}
       <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer le barème"}</button>
     </form>);
+}
+
+// ---------- Copie complète de la base (sauvegarde / transfert vers un autre serveur) ----------
+function AdminSauvegarde() {
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState("");
+  const [err, setErr] = React.useState("");
+  async function telecharger() {
+    setBusy(true);setErr("");setMsg("");
+    try {
+      const r = await window.api("exporterBase", {});
+      const n = Object.values(r.tables).reduce((t, l) => t + Math.max(0, l.length - 1), 0);
+      const blob = new Blob([JSON.stringify({ format: r.format, exporteLe: r.exporteLe, tables: r.tables })], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "insanity-base-" + window.todayISO() + ".json";
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      setMsg("Copie téléchargée : " + Object.keys(r.tables).length + " tables, " + n + " lignes.");
+    } catch (ex) {setErr(ex.message);}
+    setBusy(false);
+  }
+  return (
+    <div className="settings sauvegarde">
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Copie de la base</h2>
+      <p className="admin-help">Télécharge toute la base (comptes, personnages, événements, inscriptions, journal…) dans un fichier JSON : à garder comme sauvegarde, ou à importer sur un autre serveur. Le fichier contient les empreintes des mots de passe et les sessions : range-le dans un endroit sûr.</p>
+      {msg && <div className="form-ok">{msg}</div>}
+      {err && <div className="form-err">{err}</div>}
+      <button type="button" className="btn-primary" disabled={busy} onClick={telecharger}>{busy ? "Préparation…" : "Télécharger la copie (.json)"}</button>
+    </div>);
 }
 
 Object.assign(window, { AdminPanel });

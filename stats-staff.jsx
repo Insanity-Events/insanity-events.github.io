@@ -45,7 +45,7 @@ const ACTION_LABELS = {
   modifierInscription: "Présence / retrait (orga)", placerGroupe: "Déplacement de groupe", reinitialiserGroupes: "Groupes remis en auto",
   pointer: "Pointage", changerCodeInvitation: "Code d'invitation", changerRole: "Changement de rôle", changerMotDePasse: "Mot de passe changé",
   reinitialiserMotDePasse: "Mot de passe réinitialisé", supprimerCompte: "Compte supprimé", sauverCategorie: "Catégorie enregistrée",
-  supprimerCategorie: "Catégorie supprimée", deplacerCategorie: "Catégorie déplacée", sauverParametres: "Paramètres du site", sauverBareme: "Barème des points",
+  supprimerCategorie: "Catégorie supprimée", deplacerCategorie: "Catégorie déplacée", sauverParametres: "Paramètres du site", sauverBareme: "Barème des points", exporterBase: "Copie de la base téléchargée",
   changerEffectif: "Effectif de la guilde", promu: "Remplaçant → titulaire", mis_remplacant: "Passé remplaçant", deconnexion: "Déconnexion",
   place_liberee: "Place libérée", sauverGlobal: "Événement global enregistré", supprimerGlobal: "Événement global supprimé",
   sauverPreferences: "Préférences d'affichage", supprimerMonCompte: "Compte supprimé (par son titulaire)",
