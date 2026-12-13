@@ -1013,12 +1013,13 @@ const STAFF_TABS = [
 ["fiche-ev", "Fiche événement"], ["fiche-joueur", "Fiche joueur"], ["classements", "Classements"]];
 
 const STAFF_LABEL = Object.fromEntries(STAFF_TABS);
+// 5 rubriques (menu de gauche), les pages en onglets à l'intérieur
 const STAFF_GROUPS = [
-["Synthèse", ["apercu", "classements"]],
-["Activité", ["inscriptions", "presence", "evenements", "frequentation"]],
-["Joueurs", ["composition", "joueurs", "groupes"]],
-["Fiches", ["fiche-ev", "fiche-joueur"]],
-["Administration", ["code", "roles", "technique"]]];
+["Vue d'ensemble", "Chiffres clés, classements", ["apercu", "classements"]],
+["Activité", "Inscriptions, présence, fréquentation", ["inscriptions", "presence", "evenements", "frequentation"]],
+["Joueurs", "Composition, joueurs, groupes", ["composition", "joueurs", "groupes"]],
+["Fiches", "Un événement ou un joueur", ["fiche-ev", "fiche-joueur"]],
+["Suivi", "Code, rôles, technique", ["code", "roles", "technique"]]];
 
 function StaffStats({ api, events, comptes }) {
   const [stats, setStats] = React.useState(null);
@@ -1055,15 +1056,21 @@ function StaffStats({ api, events, comptes }) {
         </div>
       </div>
       <div className="sb-layout">
-      <nav className="sb-side" aria-label="Sections des statistiques">
-        {STAFF_GROUPS.map(([g, keys]) =>
-        <div key={g} className="sb-side-group">
-            <div className="sb-side-label">{g}</div>
-            {keys.map((k) => <button key={k} type="button" className={"sb-tab" + (tab === k ? " on" : "")} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>{STAFF_LABEL[k]}</button>)}
-          </div>
+      <nav className="sb-side admin-nav" aria-label="Rubriques des statistiques">
+        {STAFF_GROUPS.map(([g, d, keys]) =>
+        <button key={g} type="button" className={"admin-rub" + (keys.includes(tab) ? " on" : "")} aria-current={keys.includes(tab) ? "page" : undefined} onClick={() => setTab(keys[0])}>
+            <span className="admin-rub-text"><span className="admin-rub-label">{g}</span><span className="admin-rub-desc">{d}</span></span>
+          </button>
         )}
       </nav>
       <div className="sb-main">
+      {(() => {
+        const keys = (STAFF_GROUPS.find(([, , k]) => k.includes(tab)) || STAFF_GROUPS[0])[2];
+        return keys.length > 1 &&
+        <div className="admin-subtabs sb-subtabs" role="tablist">
+            {keys.map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={"admin-subtab sb-tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{STAFF_LABEL[k]}</button>)}
+          </div>;
+      })()}
       {err && <div className="form-err">{err}</div>}
       {!D ? <div className="loading">{busy ? "Calcul des statistiques…" : ""}</div> :
       <div className="sb-body">

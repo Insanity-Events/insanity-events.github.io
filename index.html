@@ -1059,6 +1059,47 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
   .dh-title{font-size:21px;}
   .detail-roster,.detail-signup{padding:12px;}
 }
+
+/* v28 : administration et statistiques en rubriques (menu de gauche) + onglets */
+.admin-nav{gap:3px;padding:8px;}
+.admin-rub{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--text);padding:8px 10px;border-radius:8px;transition:.14s;}
+.admin-rub:hover{background:var(--surface2);}
+.admin-rub.on{background:color-mix(in srgb,var(--gold) 12%,transparent);border-color:color-mix(in srgb,var(--gold) 55%,transparent);}
+.admin-rub-ico{display:grid;place-items:center;width:26px;height:26px;flex-shrink:0;border-radius:7px;background:var(--surface2);color:var(--gold);font-size:14px;}
+.admin-rub-text{display:flex;flex-direction:column;min-width:0;}
+.admin-rub-label{font-size:14px;font-weight:700;display:flex;align-items:center;}
+.admin-rub.on .admin-rub-label{color:var(--gold);}
+.admin-rub-desc{font-size:11.5px;color:var(--muted);margin-top:1px;}
+.admin-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;}
+.admin-top-title{margin:0 !important;}
+.admin-subtabs{display:flex;gap:2px;border-bottom:1px solid var(--border);flex-wrap:wrap;}
+.admin-top .admin-subtabs{border-bottom:0;}
+.sb-subtabs{margin-bottom:12px;}
+.admin-subtab{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;padding:7px 12px;border-radius:0;}
+.sb-subtabs .admin-subtab.sb-tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:7px 12px;}
+.admin-subtab:hover{color:var(--text);}
+.admin-subtab.on,.sb-subtabs .admin-subtab.sb-tab.on{color:var(--gold);border-bottom-color:var(--gold);background:transparent;}
+.simu-rapide{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.simu-rapide-label{font-size:12px;color:var(--muted);}
+.atraiter{display:flex;flex-direction:column;gap:14px;}
+.atraiter .stat-grid{margin-bottom:0;}
+.atraiter-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start;}
+.atraiter .dash-card{padding:12px 14px;}
+.atraiter .dash-title{margin-bottom:8px;display:flex;gap:8px;align-items:baseline;}
+.relance-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--border);}
+.relance-row:first-of-type{border-top:0;}
+.relance-main{flex:1;min-width:0;display:flex;flex-direction:column;}
+.relance-main strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px;}
+.relance-n{font-size:12.5px;color:var(--warn);white-space:nowrap;}
+.relance-chips{display:flex;flex-wrap:wrap;gap:5px;}
+.reglages-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;align-items:start;}
+.reglages-grid .settings{max-width:none;}
+.reglages-grid .bareme{margin-top:0;}
+.atraiter .signal-msg{margin-top:4px;}
+.atraiter .signal-actions{margin-top:6px;}
+.atraiter .signal-item{padding:8px 12px;}
+.atraiter .admin-help{margin-bottom:8px;}
+@media (max-width:900px){.admin.sb-layout,.staff-stats .sb-layout{grid-template-columns:1fr;}.admin-nav{position:static;flex-direction:row;flex-wrap:wrap;}.admin-nav .admin-rub{width:auto;flex:1 1 150px;}.admin-rub-desc{display:none;}}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -1070,16 +1111,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=27"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=27"></script>
-<script type="text/babel" src="data.jsx?v=27"></script>
-<script type="text/babel" src="components.jsx?v=27"></script>
-<script type="text/babel" src="accounts.jsx?v=27"></script>
-<script type="text/babel" src="admin.jsx?v=27"></script>
-<script type="text/babel" src="stats.jsx?v=27"></script>
-<script type="text/babel" src="stats-staff.jsx?v=27"></script>
-<script type="text/babel" src="organizer.jsx?v=27"></script>
-<script type="text/babel" src="public.jsx?v=27"></script>
-<script type="text/babel" src="app.jsx?v=27"></script>
+<script src="config.js?v=28"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=28"></script>
+<script type="text/babel" src="data.jsx?v=28"></script>
+<script type="text/babel" src="components.jsx?v=28"></script>
+<script type="text/babel" src="accounts.jsx?v=28"></script>
+<script type="text/babel" src="admin.jsx?v=28"></script>
+<script type="text/babel" src="stats.jsx?v=28"></script>
+<script type="text/babel" src="stats-staff.jsx?v=28"></script>
+<script type="text/babel" src="organizer.jsx?v=28"></script>
+<script type="text/babel" src="public.jsx?v=28"></script>
+<script type="text/babel" src="app.jsx?v=28"></script>
 </body>
 </html>

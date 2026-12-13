@@ -1,66 +1,98 @@
 // admin.jsx — onglet Administration : tableau de bord, comptes, inscriptions, paramètres
 
+// Administration : 4 rubriques (menu de gauche), avec des onglets à l'intérieur.
 // [clé, libellé, réservé à l'administrateur]
-const ADMIN_SECTIONS = [
-  ["dashboard", "Tableau de bord", false],
-  ["signalements", "Signalements", true],
-  ["comptes", "Comptes", false],
-  ["globaux", "Événements globaux", false],
-  ["inscriptions", "Inscriptions", false],
-  ["code", "Code d'invitation", false],
-  ["categories", "Catégories", true],
-  ["parametres", "Paramètres", true]];
-
-
-const ADMIN_LABEL = Object.fromEntries(ADMIN_SECTIONS.map(([k, l]) => [k, l]));
-const ADMIN_GROUPS = [
-["Pilotage", ["dashboard", "signalements"]],
-["Membres", ["comptes", "inscriptions", "code"]],
-["Contenu", ["globaux", "categories"]],
-["Site", ["parametres", "simulation"]]];
+const ADMIN_RUBRIQUES = [
+  { k: "atraiter", label: "À traiter", ico: "⚑", desc: "Signalements et relances", tabs: [["atraiter", "À traiter", false]] },
+  { k: "membres", label: "Membres", ico: "☰", desc: "Comptes, inscriptions, code", tabs: [["comptes", "Comptes", false], ["inscriptions", "Inscriptions", false], ["code", "Code d'invitation", false]] },
+  { k: "contenu", label: "Contenu", ico: "✎", desc: "Bannière et catégories", tabs: [["globaux", "Bannière d'accueil", false], ["categories", "Catégories", true]] },
+  { k: "reglages", label: "Réglages", ico: "⚙", desc: "Nom du site, barème", tabs: [["reglages", "Réglages", true]] }];
 
 function AdminPanel(props) {
-  const [section, setSection] = React.useState("dashboard");
   const isAdmin = props.me.role === "admin";
-  const sections = ADMIN_SECTIONS.filter(([, , adminOnly]) => isAdmin || !adminOnly);
-  const ouverts = (props.signalements || []).filter((x) => x.statut !== "resolu").length;
+  const rubriques = ADMIN_RUBRIQUES.map((r) => ({ ...r, tabs: r.tabs.filter(([, , a]) => isAdmin || !a) })).filter((r) => r.tabs.length);
+  const [tab, setTab] = React.useState("atraiter");
+  const rub = rubriques.find((r) => r.tabs.some(([k]) => k === tab)) || rubriques[0];
+  const ouverts = isAdmin ? (props.signalements || []).filter((x) => x.statut !== "resolu").length : 0;
+  const goTo = (k) => setTab(k === "dashboard" || k === "signalements" ? "atraiter" : k);
   return (
     <div className="admin sb-layout">
-      <nav className="sb-side admin-tabs" aria-label="Sections de l'administration">
-        {ADMIN_GROUPS.map(([g, keys]) => {
-          const items = keys.filter((k) => k === "simulation" ? isAdmin && props.onSimulate : sections.some(([x]) => x === k));
-          if (!items.length) return null;
-          return (
-            <div key={g} className="sb-side-group">
-              <div className="sb-side-label">{g}</div>
-              {items.map((k) =>
-              <button key={k} type="button" className={"sb-tab admin-tab" + (section === k ? " on" : "")} aria-current={section === k ? "page" : undefined} onClick={() => setSection(k)}>
-                  {k === "simulation" ? "Simuler un rôle" : ADMIN_LABEL[k]}
-                  {k === "signalements" && ouverts > 0 && <span className="count-badge" aria-label={ouverts + " non traité(s)"}>{ouverts}</span>}
-                </button>
-              )}
-            </div>);
-        })}
-        {props.onOpenAccount && <div className="sb-side-group sb-side-foot"><button type="button" className="sb-tab admin-tab admin-tab-account" onClick={props.onOpenAccount}>Mon compte →</button></div>}
+      <nav className="sb-side admin-nav" aria-label="Rubriques de l'administration">
+        {rubriques.map((r) =>
+        <button key={r.k} type="button" className={"admin-rub" + (rub.k === r.k ? " on" : "")} aria-current={rub.k === r.k ? "page" : undefined} onClick={() => setTab(r.tabs[0][0])}>
+            <span className="admin-rub-ico" aria-hidden="true">{r.ico}</span>
+            <span className="admin-rub-text">
+              <span className="admin-rub-label">{r.label}{r.k === "atraiter" && ouverts > 0 && <span className="count-badge" aria-label={ouverts + " signalement(s) non traité(s)"}>{ouverts}</span>}</span>
+              <span className="admin-rub-desc">{r.desc}</span>
+            </span>
+          </button>
+        )}
       </nav>
       <div className="sb-main admin-main">
-      {section === "simulation" && isAdmin && <AdminSimulation onSimulate={props.onSimulate} />}
-      {section === "dashboard" && isAdmin && ouverts > 0 &&
-      <button type="button" className="signal-notice" onClick={() => setSection("signalements")}>
-          <strong>{ouverts} problème{ouverts > 1 ? "s" : ""} signalé{ouverts > 1 ? "s" : ""}</strong> en attente de traitement — voir les signalements →
-        </button>
-      }
-      {section === "dashboard" && <AdminDashboard {...props} goTo={setSection} />}
-      {section === "signalements" && isAdmin && <AdminSignalements {...props} />}
-      {section === "comptes" && <AdminComptes {...props} isAdmin={isAdmin} />}
-      {section === "globaux" && <AdminGlobaux {...props} />}
-      {section === "inscriptions" && <AdminInscriptions {...props} />}
-      {section === "code" && <AdminCode {...props} />}
-      {section === "categories" && isAdmin && <AdminCategories {...props} />}
-      {section === "parametres" && isAdmin && <><AdminParametres {...props} /><AdminBareme {...props} /></>}
+        <div className="admin-top">
+          <h2 className="panel-title admin-top-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{rub.label}</h2>
+          {rub.tabs.length > 1 &&
+          <div className="admin-subtabs" role="tablist">
+              {rub.tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={"admin-subtab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}
+            </div>
+          }
+          {isAdmin && props.onSimulate && <SimulationRapide onSimulate={props.onSimulate} />}
+        </div>
+        {tab === "atraiter" && <AdminATraiter {...props} isAdmin={isAdmin} goTo={goTo} />}
+        {tab === "comptes" && <AdminComptes {...props} isAdmin={isAdmin} />}
+        {tab === "inscriptions" && <AdminInscriptions {...props} />}
+        {tab === "code" && <AdminCode {...props} />}
+        {tab === "globaux" && <AdminGlobaux {...props} />}
+        {tab === "categories" && isAdmin && <AdminCategories {...props} />}
+        {tab === "reglages" && isAdmin && <div className="reglages-grid"><AdminParametres {...props} /><AdminBareme {...props} /></div>}
       </div>
     </div>);
+}
 
+// Simulation de rôle : un petit sélecteur dans l'en-tête de l'administration
+function SimulationRapide({ onSimulate }) {
+  const [err, setErr] = React.useState("");
+  return (
+    <div className="simu-rapide" title="Affiche le site comme le verrait ce rôle, en lecture seule">
+      <span className="simu-rapide-label">Voir le site en tant que</span>
+      {SIMULATIONS.map(([k, l]) => <button key={k} type="button" className="oi-btn" onClick={() => onSimulate(k).catch((ex) => setErr(ex.message))}>{l}</button>)}
+      {err && <span className="form-err">{err}</span>}
+    </div>);
+}
+
+// ---------- À traiter : chiffres clés, signalements, relances ----------
+function AdminATraiter(props) {
+  const { events, comptes, goTo, isAdmin, onOpenEvent } = props;
+  const today = window.todayISO();
+  const dans7 = window.isoDate(new Date(Date.now() + 7 * 864e5));
+  const jamais = comptes.filter((c) => c.inscriptions === 0);
+  const peuRemplis = events.filter((e) => !e.ended && !e.cancelled && e.date >= today && e.date <= dans7).map((e) => ({ e, ...window.rosterCounts(e) }))
+  .filter((x) => x.total === 0 || x.e.cap > 0 && x.total < x.e.cap / 2).sort((a, b) => (a.e.date + a.e.time).localeCompare(b.e.date + b.e.time));
+  return (
+    <div className="atraiter">
+      <AdminDashboard {...props} />
+      {isAdmin && <AdminSignalements {...props} />}
+      <div className="atraiter-cols">
+        <div className="dash-card">
+          <h3 className="dash-title">Événements peu remplis <span className="gt-hint">dans les 7 prochains jours</span></h3>
+          {peuRemplis.length === 0 ? <div className="org-empty">Rien à signaler.</div> :
+          peuRemplis.map(({ e, total }) =>
+          <div key={e.id} className="relance-row">
+                <window.TypeTag type={e.type} small />
+                <span className="relance-main"><strong>{e.title}</strong><span className="oi-date">{window.fmtShort(e.date)} · {e.time}</span></span>
+                <span className="relance-n">{total}{e.cap ? " / " + e.cap : ""} inscrit{total > 1 ? "s" : ""}</span>
+                {onOpenEvent && <button type="button" className="oi-btn" onClick={() => onOpenEvent(e.id)}>Ouvrir</button>}
+              </div>
+          )}
+        </div>
+        <div className="dash-card">
+          <h3 className="dash-title">Comptes jamais inscrits <span className="gt-hint">{jamais.length}</span></h3>
+          {jamais.length === 0 ? <div className="org-empty">Tout le monde s'est déjà inscrit au moins une fois.</div> :
+          <div className="relance-chips">{jamais.slice(0, 40).map((c) => <span key={c.id} className="dh-badge">{c.nom}</span>)}</div>}
+          {jamais.length > 0 && <button type="button" className="oi-btn" style={{ marginTop: 10 }} onClick={() => goTo("comptes")}>Voir les comptes →</button>}
+        </div>
+      </div>
+    </div>);
 }
 
 function fmtDateFr(iso) {
@@ -82,10 +114,6 @@ function AdminDashboard({ events, comptes, goTo, onOpenEvent }) {
   const presence = pastSignups.length ? Math.round(pastSignups.filter((s) => s.status === "confirmed").length / pastSignups.length * 100) : null;
   const inactive = comptes.filter((c) => c.inscriptions === 0).length;
 
-  const classCount = {};
-  comptes.forEach((c) => c.persos.forEach((p) => {classCount[p.cls] = (classCount[p.cls] || 0) + 1;}));
-  const classes = Object.entries(classCount).sort((a, b) => b[1] - a[1]);
-  const maxClass = classes.length ? classes[0][1] : 1;
 
   return (
     <div className="dash">
@@ -98,43 +126,6 @@ function AdminDashboard({ events, comptes, goTo, onOpenEvent }) {
         <StatTile label="Comptes jamais inscrits" value={inactive} sub="à relancer ?" onClick={() => goTo("comptes")} />
       </div>
 
-      <div className="dash-cols">
-        <div className="dash-card">
-          <h3 className="dash-title">Prochains événements</h3>
-          {upcoming.length === 0 && <div className="org-empty">Aucun événement à venir.</div>}
-          {upcoming.slice(0, 8).map((e) => {
-            const { by, total } = window.rosterCounts(e);
-            return (
-              <div key={e.id} className="dash-ev">
-                <div className="dash-ev-main">
-                  <div className="dash-ev-top"><window.TypeTag type={e.type} small /><span className="oi-date">{window.fmtShort(e.date, window.multiJours(e))} · {window.fmtHours(e)}</span></div>
-                  <div className="dash-ev-title">{e.title}</div>
-                  <div className="er-roles">
-                    <window.RoleChip role="tank" count={by.tank} />
-                    <window.RoleChip role="heal" count={by.heal} />
-                    <window.RoleChip role="dps" count={by.dps} />
-                  </div>
-                </div>
-                <div className="dash-ev-cap"><window.CapBar count={total} cap={e.cap} /></div>
-              </div>);
-
-          })}
-        </div>
-        <div className="dash-card">
-          <h3 className="dash-title">Classes jouées</h3>
-          {classes.length === 0 && <div className="org-empty">Aucun personnage enregistré.</div>}
-          {classes.map(([cls, n]) => {
-            const col = window.CLASSES[cls] ? window.CLASSES[cls].color : "#888";
-            return (
-              <div key={cls} className="cls-bar">
-                <span className="cls-bar-name">{cls}</span>
-                <span className="cls-bar-track"><span className="cls-bar-fill" style={{ width: n / maxClass * 100 + "%", background: col }}></span></span>
-                <span className="cls-bar-n">{n}</span>
-              </div>);
-
-          })}
-        </div>
-      </div>
     </div>);
 
 }

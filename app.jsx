@@ -360,7 +360,7 @@ function App() {
           onResetCode={resetCode} onDeleteAccount={deleteAccount} globals={globals}
           onSaveGlobal={(g) => act("sauverGlobal", { global: g })} onDeleteGlobal={(id) => act("supprimerGlobal", { id })} onEditSignup={editSignup} onSaveSettings={saveSettings} onSaveBareme={saveBareme}
           codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions}
-          onOpenAccount={() => openAccount(false)} onSimulate={simulate}
+          onOpenAccount={() => openAccount(false)} onSimulate={simulate} onOpenEvent={(id) => {const e = events.find((x) => x.id === id);if (e) openEvent(e);}}
           signalements={signalements} onTreatReport={(p) => act("traiterSignalement", p)} />
         </main> :
 
