@@ -573,7 +573,7 @@ function RosterColumn({ role, signups, edit, onStatus }) {
 
 }
 
-function RosterMember({ s, dim, rank }) {
+function RosterMember({ s, dim, rank, noPts }) {
   const c = window.CLASSES[s.cls];
   return (
     <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={(s.race ? s.race + " · " : "") + s.cls + (s.realm ? " · " + s.realm : "") + (s.comment ? "\n« " + s.comment + " »" : "")}>
@@ -584,6 +584,7 @@ function RosterMember({ s, dim, rank }) {
       <span className="rm-manual" title="Inscrit via le lien unique (pas de compte sur le site)">🔗</span> :
       <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>)}
       {s.comment && <span className="rm-comment" title={s.comment}>💬</span>}
+      {!noPts && s.pointage && <PtsBadge p={s.pointage} />}
       <RoleIcon role={s.role} spec={s.spec} />
     </div>);
 
@@ -1007,6 +1008,30 @@ function ManualAddButton({ event, actions }) {
     </>);
 }
 
+// ---- Points de présence visibles par tous sur la fiche ----
+function PtsBadge({ p }) {
+  const n = window.ptPoints(p);
+  return <span className={"rm-pts" + (n > 0 ? " pos" : n < 0 ? " neg" : "")} title={window.POINTAGE_LABELS[p] + " : " + window.fmtPoints(n)}>{n > 0 ? "+" + n : n < 0 ? "−" + Math.abs(n) : "0"}</span>;
+}
+function PointsFiche({ event }) {
+  const list = event.signups.filter((s) => s.pointage).sort((a, b) => window.ptPoints(b.pointage) - window.ptPoints(a.pointage) || a.pseudo.localeCompare(b.pseudo));
+  if (!list.length) return null;
+  return (
+    <div className="points-fiche">
+      <div className="inv-wrap-title">Présence et points <span className="gt-hint">{list.length} participant{list.length > 1 ? "s" : ""} noté{list.length > 1 ? "s" : ""}</span></div>
+      <div className="pf-list">
+        {list.map((s) =>
+        <div key={s.id} className="pf-row">
+            <ClassDot cls={s.cls} />
+            <span className="pf-name" style={{ color: window.CLASSES[s.cls] ? window.CLASSES[s.cls].color : "#ccc" }}>{s.pseudo}</span>
+            <span className={"pf-label pt-" + ptClass(s.pointage)}>{window.POINTAGE_LABELS[s.pointage] || s.pointage}</span>
+            <span className={"pt-score" + (window.ptPoints(s.pointage) > 0 ? " pos" : window.ptPoints(s.pointage) < 0 ? " neg" : "")}>{window.fmtPoints(window.ptPoints(s.pointage))}</span>
+          </div>
+        )}
+      </div>
+    </div>);
+}
+
 // ---- Pointage de la présence réelle (organisateur, à partir du jour de l'événement) ----
 const POINTAGES = [["", "—"], ...window.POINTAGE_CODES.map((k) => [k, window.POINTAGE_LABELS[k]])];
 const ptClass = (p) => !p ? "none" : window.ptAbsent(p) ? "absent" : window.ptRetard(p) ? "retard" : "present";
@@ -1037,7 +1062,7 @@ function PointagePanel({ event, actions }) {
           <p className="admin-help">Indique qui était réellement là et note chaque participant. Barème : {window.POINTAGE_CODES.map((k) => window.POINTAGE_LABELS[k] + " " + window.fmtPoints(window.BAREME[k])).join(" · ")}. Sert aussi aux statistiques de présence.</p>
           {list.map((s) =>
         <div key={s.id} className="gm-row pointage-row">
-              <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} />
+              <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} noPts />
               <span className="manual-status">{s.bench ? "remplaçant" : (window.STATUSES[s.status] || {}).label}</span>
               <select className={"status-pick pt-" + ptClass(s.pointage)} value={s.pointage || ""} disabled={actions.busy}
           onChange={(e) => run({ inscriptionId: s.id, pointage: e.target.value })}>
@@ -1397,6 +1422,6 @@ Object.assign(window, {
   GlobalBanner, fmtGlobal, ArticleView, EventListing, ModeSwitch,
   fmtHours, eventGroups, covers, lastDay, JournalButton, ActivityFeed, EndedNotice,
   ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
-  CalendarView, EventRow, RosterView, multiJours, fmtPeriode, RoleIcon, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
+  CalendarView, EventRow, RosterView, PointsFiche, multiJours, fmtPeriode, RoleIcon, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });

@@ -351,6 +351,31 @@ function A11yOptions({ prefs, onSave }) {
 }
 
 // Mon compte en onglet (page) plutôt qu'en fenêtre
+// ---- Mes points de présence ----
+function MesPoints({ points }) {
+  const t = points.total;
+  return (
+    <div className="mes-points">
+      <div className="acc-section-head">
+        <span className="field-label">Mes points de présence</span>
+        <span className={"mp-total" + (t > 0 ? " pos" : t < 0 ? " neg" : "")}>{window.fmtPoints(t)}</span>
+      </div>
+      {!points.n ? <div className="org-empty">Aucun pointage pour l'instant : les points sont attribués par l'organisateur après chaque événement.</div> :
+      <div className="mp-list">
+          {points.detail.map((d, k) =>
+        <div key={k} className="mp-row">
+              <span className="mp-date">{window.fmtShort(d.date)}</span>
+              <span className="mp-title">{d.titre} <span className="mp-perso">· {d.perso}</span></span>
+              <span className="mp-label">{window.POINTAGE_LABELS[d.pointage] || d.pointage}</span>
+              <span className={"pt-score" + (d.points > 0 ? " pos" : d.points < 0 ? " neg" : "")}>{window.fmtPoints(d.points)}</span>
+            </div>
+        )}
+          {points.n > points.detail.length && <div className="ms-hint">{points.n} événements notés au total (les {points.detail.length} plus récents sont affichés).</div>}
+        </div>
+      }
+    </div>);
+}
+
 function AccountPageFrame({ title, onClose, children, large }) {
   return (
     <div className={"account-page" + (large ? " deux-col" : "")}>
@@ -444,6 +469,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
           })}
           </div>
           {err && <div className="form-err" style={{ marginTop: 12 }}>{err}</div>}
+          {me.points && <MesPoints points={me.points} />}
 
           </div><div className="acc-col">
           {pwd &&

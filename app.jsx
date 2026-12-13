@@ -439,6 +439,7 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
           <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Roster</h2>
           <window.RosterView event={event} canManage={!!event.canEdit} groupActions={groupActions} />
           {event.canEdit && groupActions && <window.ManualPlayers event={event} actions={groupActions} />}
+          <window.PointsFiche event={event} />
           {event.canEdit && groupActions && <window.PointagePanel event={event} actions={groupActions} />}
         </div>
         <div className="detail-signup">
