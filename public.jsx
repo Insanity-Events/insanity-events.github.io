@@ -150,7 +150,7 @@ function LinkSignupPanel({ event, busy, actions }) {
       {msg && <div className="form-ok">{msg}</div>}
       {err && <div className="form-err">{err}</div>}
       {event.cancelled ? <div className="org-empty">Cet événement est annulé.</div> :
-      event.past ? <div className="org-empty">Cet événement est terminé : les inscriptions sont fermées.</div> :
+      event.past || event.ended ? <div className="org-empty">Cet événement est terminé : les inscriptions sont fermées.</div> :
       <div className="signup">
           <div className="su-head"><span className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{title}</span></div>
           <window.ManualPlayerForm key={event.id + "|" + (editing ? editing.id : "new" + mine.length)} event={event} busy={busy}

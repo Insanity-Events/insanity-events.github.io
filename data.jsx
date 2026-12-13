@@ -373,3 +373,21 @@ function applyPalette(mode) {
   return p ? { "--ok": p.ok, "--warn": p.warn, "--bad": p.bad } : {};
 }
 window.applyPalette = applyPalette;
+
+// ---- Pointage de la présence et barème de points (le barème vient des paramètres du site) ----
+const POINTAGE_LABELS = {
+  present: "Présent à l'heure",
+  retard: "En retard (prévenu)",
+  retard_np: "En retard, non prévenu",
+  excuse: "Absent (prévenu)",
+  absent: "Absent, non prévenu",
+};
+window.POINTAGE_LABELS = POINTAGE_LABELS;
+window.POINTAGE_CODES = Object.keys(POINTAGE_LABELS);
+window.BAREME = { present: 1, retard: 0, retard_np: -1, excuse: 0, absent: -2 };
+// présent (à l'heure ou en retard) / absent (prévenu ou non)
+window.ptPresent = (p) => p === "present" || p === "retard" || p === "retard_np";
+window.ptRetard = (p) => p === "retard" || p === "retard_np";
+window.ptAbsent = (p) => p === "absent" || p === "excuse";
+window.ptPoints = (p) => p && window.BAREME[p] != null ? window.BAREME[p] : 0;
+window.fmtPoints = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n) + " pt" + (Math.abs(n) > 1 ? "s" : "");

@@ -138,6 +138,7 @@ function App() {
     setSignalements(data.signalements || []);
     setCodeInvitation(data.codeInvitation || "");
     if (data.catalogue) window.applyCatalogue(data.catalogue);
+    if (data.site && data.site.bareme) window.BAREME = { ...window.BAREME, ...data.site.bareme };
     if (data.site) {setSite(data.site);document.title = data.site.nom + " — Événements WoW";}
     if (data.me) window.markHasAccount();
     setLoaded(true);
@@ -253,6 +254,7 @@ function App() {
   const deleteAccount = (compteId) => act("supprimerCompte", { compteId });
   const editSignup = (inscriptionId, payload) => act("modifierInscription", { inscriptionId, ...payload });
   const saveSettings = (nom, sousTitre) => act("sauverParametres", { nom, sousTitre });
+  const saveBareme = (bareme) => act("sauverBareme", { bareme });
   async function changeCode(ancien, nouveau) {await act("changerMotDePasse", { ancien, nouveau });setWeakPwd(false);}
   async function deleteSelf(motDePasse) {
     await api("supprimerMonCompte", { motDePasse });
@@ -356,7 +358,7 @@ function App() {
       <main className="organizer-main">
           <window.AdminPanel me={me} events={events} comptes={comptes} site={site} busy={busy} onSetRole={setRole}
           onResetCode={resetCode} onDeleteAccount={deleteAccount} globals={globals}
-          onSaveGlobal={(g) => act("sauverGlobal", { global: g })} onDeleteGlobal={(id) => act("supprimerGlobal", { id })} onEditSignup={editSignup} onSaveSettings={saveSettings}
+          onSaveGlobal={(g) => act("sauverGlobal", { global: g })} onDeleteGlobal={(id) => act("supprimerGlobal", { id })} onEditSignup={editSignup} onSaveSettings={saveSettings} onSaveBareme={saveBareme}
           codeInvitation={codeInvitation} onSaveInviteCode={saveInviteCode} categoryActions={categoryActions}
           onOpenAccount={() => openAccount(false)} onSimulate={simulate}
           signalements={signalements} onTreatReport={(p) => act("traiterSignalement", p)} />
@@ -441,6 +443,7 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
         </div>
         <div className="detail-signup">
           {event.cancelled ? <div className="org-empty cancel-note">Cet événement est annulé : les inscriptions sont fermées.</div> :
+          event.ended ? <window.SignupForm event={event} me={me} closed /> :
           signupPanel || <window.SignupForm event={event} me={me} busy={busy} onAuth={onAuth} onSubmit={onSubmit} onWithdraw={onWithdraw} />}
         </div>
       </div>

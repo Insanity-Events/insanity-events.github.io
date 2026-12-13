@@ -489,11 +489,44 @@ function PvpRoster({ event, canManage, groupActions }) {
         {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} />)}
       </div>
       <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} showFaction={sides.length > 1 || sides[0] === null} />
-      {canManage &&
-      <div className={"inv-sides" + (sides.length === 1 ? " single" : "")}>
-          {sides.map((f) => <InvBlock key={f || "all"} title={"Invitations" + (f ? " " + f : "")} list={sideCount(event, f)} color={f ? FACTION_COLORS[f] : "var(--gold)"} />)}
-        </div>
-      }
+      {canManage && <InvGroups blocks={invBlocksPvp(event)} />}
+    </div>);
+}
+
+// ---- Invitations : un encadré par groupe et par faction ----
+const FACTIONS_ORDRE = ["Alliance", "Horde"];
+function parFaction(groupes) {
+  const out = [];
+  groupes.forEach((g) => {
+    FACTIONS_ORDRE.forEach((f) => {
+      const l = g.list.filter((s) => s.faction === f);
+      if (l.length) out.push({ title: g.title + " · " + f, list: l, color: FACTION_COLORS[f] });
+    });
+    const autres = g.list.filter((s) => !FACTIONS_ORDRE.includes(s.faction));
+    if (autres.length) out.push({ title: g.title, list: autres, color: "var(--gold)" });
+  });
+  return out;
+}
+function invBlocksPvp(event) {
+  const groupes = [];
+  pvpSides(event).forEach((f) => {
+    const list = sideCount(event, f);
+    const r = window.pvpRule(event, list.length + sideBench(event, f).length);
+    const { groups, reserve } = buildGroups(list, r);
+    const mot = r.mode === "arene" ? "Équipe " : "Groupe ";
+    groups.forEach((g, i) => groupes.push({ title: mot + (i + 1), list: g.members }));
+    if (reserve.length) groupes.push({ title: "Hors groupes", list: reserve });
+  });
+  return parFaction(groupes);
+}
+function InvGroups({ blocks }) {
+  if (!blocks.length) return null;
+  return (
+    <div className="inv-wrap">
+      <div className="inv-wrap-title">Invitations <span className="gt-hint">un encadré par groupe et par faction</span></div>
+      <div className="inv-grid">
+        {blocks.map((b) => <InvBlock key={b.title} title={b.title} list={b.list} color={b.color} />)}
+      </div>
     </div>);
 }
 
@@ -591,7 +624,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
         })}
       </div>
       <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} />
-      {canManage && <InvBlock title="Invitations" list={list} color="var(--gold)" />}
+      {canManage && <InvGroups blocks={parFaction(groups.map((g, i) => ({ title: "Groupe " + (i + 1), list: g.members })))} />}
     </div>);
 }
 
@@ -639,15 +672,36 @@ function RaidRoster({ event, canManage, groupActions }) {
           {bench.map((s, i) => <GroupMember key={s.id} s={s} edit={edit && canManage} onStatus={onStatus} rank={i + 1} />)}
         </div>
       }
-      {canManage && <InvBlock title="Invitations" list={titulaires} color="var(--gold)" />}
+      {canManage && <InvGroups blocks={parFaction([{ title: "Raid", list: titulaires }])} />}
     </div>);
 
 }
 
 // ---- Signup form : un compte peut inscrire plusieurs personnages ----
-function SignupForm({ event, me, busy, onAuth, onSubmit, onWithdraw }) {
+function SignupForm({ event, me, busy, onAuth, onSubmit, onWithdraw, closed }) {
   const [editId, setEditId] = useState(null);
   useEffect(() => {setEditId(null);}, [event.id]);
+  if (closed) {
+    const mine = me ? event.signups.filter((s) => s.mine) : [];
+    return (
+      <div className="signup-wrap">
+        <div className="org-empty ended-note">⌛ Cet événement est terminé : les inscriptions sont fermées.</div>
+        {mine.length > 0 &&
+        <div className="my-signups">
+            <div className="su-title" style={{ fontFamily: "\"Hanken Grotesk\"", marginBottom: 10 }}>Mes inscriptions ({mine.length})</div>
+            {mine.map((s) =>
+          <div key={s.id} className="my-signup">
+                <div className="ms-main">
+                  <div className="ms-line"><ClassDot cls={s.cls} /><strong style={{ color: window.CLASSES[s.cls] ? window.CLASSES[s.cls].color : "#ccc" }}>{s.pseudo}</strong>
+                    <span className="ms-spec">{window.ROLES[s.role] ? window.ROLES[s.role].glyph : ""} {s.spec}</span></div>
+                  <div className="ms-line ms-sub"><span>{(window.STATUSES[s.status] || {}).label || s.status}</span></div>
+                </div>
+              </div>
+          )}
+          </div>
+        }
+      </div>);
+  }
   if (!me) {
     return (
       <div className="signup">
@@ -954,7 +1008,8 @@ function ManualAddButton({ event, actions }) {
 }
 
 // ---- Pointage de la présence réelle (organisateur, à partir du jour de l'événement) ----
-const POINTAGES = [["", "—"], ["present", "Présent"], ["retard", "En retard"], ["absent", "Absent"]];
+const POINTAGES = [["", "—"], ...window.POINTAGE_CODES.map((k) => [k, window.POINTAGE_LABELS[k]])];
+const ptClass = (p) => !p ? "none" : window.ptAbsent(p) ? "absent" : window.ptRetard(p) ? "retard" : "present";
 
 function PointagePanel({ event, actions }) {
   const [open, setOpen] = useState(false);
@@ -964,25 +1019,31 @@ function PointagePanel({ event, actions }) {
   if (!actions || !actions.point || event.date > window.isoDate(new Date())) return null;
   const ordre = (s) => s.bench ? 1 : s.status === "absent" ? 2 : 0;
   const list = [...event.signups].sort((a, b) => ordre(a) - ordre(b) || a.pseudo.localeCompare(b.pseudo));
-  const n = (k) => event.signups.filter((s) => (s.pointage || "") === k).length;
+  const pointes = event.signups.filter((s) => s.pointage);
+  const nP = pointes.filter((s) => s.pointage === "present").length;
+  const nR = pointes.filter((s) => window.ptRetard(s.pointage)).length;
+  const nA = pointes.filter((s) => window.ptAbsent(s.pointage)).length;
+  const nN = event.signups.length - pointes.length;
+  const pl = (k, mot) => k + " " + mot + (k > 1 ? "s" : "");
   const run = (p) => {setErr("");actions.point(event.id, p).catch((ex) => setErr(ex.message));};
   return (
     <div className="pointage-box">
       <button type="button" className={"oi-btn" + (open ? " on" : "")} onClick={() => setOpen(!open)}>
         {open ? "Fermer le pointage" : "Pointage de la présence"}
       </button>
-      <span className="gt-hint">{n("present")} présent{n("present") > 1 ? "s" : ""} · {n("retard")} en retard · {n("absent")} absent{n("absent") > 1 ? "s" : ""} · {n("")} non pointé{n("") > 1 ? "s" : ""}</span>
+      <span className="gt-hint">{pl(nP, "présent")} · {nR} en retard · {pl(nA, "absent")} · {pl(nN, "non pointé")}</span>
       {open &&
       <div className="pointage-list">
-          <p className="admin-help">Indique qui était réellement là. Sert aux statistiques de présence (no-show, retards, remplaçants appelés).</p>
+          <p className="admin-help">Indique qui était réellement là et note chaque participant. Barème : {window.POINTAGE_CODES.map((k) => window.POINTAGE_LABELS[k] + " " + window.fmtPoints(window.BAREME[k])).join(" · ")}. Sert aussi aux statistiques de présence.</p>
           {list.map((s) =>
         <div key={s.id} className="gm-row pointage-row">
               <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} />
               <span className="manual-status">{s.bench ? "remplaçant" : (window.STATUSES[s.status] || {}).label}</span>
-              <select className={"status-pick pt-" + (s.pointage || "none")} value={s.pointage || ""} disabled={actions.busy}
+              <select className={"status-pick pt-" + ptClass(s.pointage)} value={s.pointage || ""} disabled={actions.busy}
           onChange={(e) => run({ inscriptionId: s.id, pointage: e.target.value })}>
-                {POINTAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                {POINTAGES.map(([k, l]) => <option key={k} value={k}>{l}{k ? " (" + window.fmtPoints(window.BAREME[k]) + ")" : ""}</option>)}
               </select>
+              <span className={"pt-score" + (!s.pointage ? " none" : window.ptPoints(s.pointage) > 0 ? " pos" : window.ptPoints(s.pointage) < 0 ? " neg" : "")}>{s.pointage ? window.fmtPoints(window.ptPoints(s.pointage)) : "—"}</span>
             </div>
         )}
           <label className="field pointage-fin">

@@ -57,7 +57,7 @@ function AdminPanel(props) {
       {section === "inscriptions" && <AdminInscriptions {...props} />}
       {section === "code" && <AdminCode {...props} />}
       {section === "categories" && isAdmin && <AdminCategories {...props} />}
-      {section === "parametres" && isAdmin && <AdminParametres {...props} />}
+      {section === "parametres" && isAdmin && <><AdminParametres {...props} /><AdminBareme {...props} /></>}
       </div>
     </div>);
 
@@ -683,6 +683,39 @@ function AdminParametres({ site, busy, onSaveSettings }) {
       <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
     </form>);
 
+}
+
+// ---------- Barème des points de présence ----------
+function AdminBareme({ site, busy, onSaveBareme }) {
+  const init = () => Object.fromEntries(window.POINTAGE_CODES.map((k) => [k, String((site.bareme || window.BAREME)[k])]));
+  const [v, setV] = React.useState(init);
+  const [msg, setMsg] = React.useState("");
+  const [err, setErr] = React.useState("");
+  async function submit(e) {
+    e.preventDefault();
+    const b = {};
+    for (const k of window.POINTAGE_CODES) {
+      const n = Number(v[k]);
+      if (v[k] === "" || !Number.isInteger(n) || n < -10 || n > 10) return setErr("Chaque valeur doit être un nombre entier entre -10 et 10.");
+      b[k] = n;
+    }
+    setErr("");
+    try {await onSaveBareme(b);setMsg("Barème enregistré.");setTimeout(() => setMsg(""), 2600);} catch (ex) {setErr(ex.message);}
+  }
+  return (
+    <form className="settings bareme" onSubmit={submit}>
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Barème des points de présence</h2>
+      <p className="admin-help">Points attribués à chaque participant lors du pointage de la présence, après l'événement. Le total par joueur apparaît dans Statistiques → Présence.</p>
+      {window.POINTAGE_CODES.map((k) =>
+      <label key={k} className="field bareme-row">
+          <span className="field-label">{window.POINTAGE_LABELS[k]}</span>
+          <input className="inp" type="number" min={-10} max={10} step={1} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+        </label>
+      )}
+      {msg && <div className="form-ok">{msg}</div>}
+      {err && <div className="form-err">{err}</div>}
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer le barème"}</button>
+    </form>);
 }
 
 Object.assign(window, { AdminPanel });

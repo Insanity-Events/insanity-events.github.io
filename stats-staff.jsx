@@ -45,7 +45,7 @@ const ACTION_LABELS = {
   modifierInscription: "Présence / retrait (orga)", placerGroupe: "Déplacement de groupe", reinitialiserGroupes: "Groupes remis en auto",
   pointer: "Pointage", changerCodeInvitation: "Code d'invitation", changerRole: "Changement de rôle", changerMotDePasse: "Mot de passe changé",
   reinitialiserMotDePasse: "Mot de passe réinitialisé", supprimerCompte: "Compte supprimé", sauverCategorie: "Catégorie enregistrée",
-  supprimerCategorie: "Catégorie supprimée", deplacerCategorie: "Catégorie déplacée", sauverParametres: "Paramètres du site",
+  supprimerCategorie: "Catégorie supprimée", deplacerCategorie: "Catégorie déplacée", sauverParametres: "Paramètres du site", sauverBareme: "Barème des points",
   changerEffectif: "Effectif de la guilde", promu: "Remplaçant → titulaire", mis_remplacant: "Passé remplaçant", deconnexion: "Déconnexion",
   place_liberee: "Place libérée", sauverGlobal: "Événement global enregistré", supprimerGlobal: "Événement global supprimé",
   sauverPreferences: "Préférences d'affichage", supprimerMonCompte: "Compte supprimé (par son titulaire)",
@@ -455,27 +455,28 @@ function SecPresence({ D }) {
   const list = [];
   pointes.forEach((e) => e.signups.forEach((s) => list.push({ ...s, ev: e })));
   const avecP = list.filter((s) => s.pointage);
-  const n = (k) => avecP.filter((s) => s.pointage === k).length;
+  const n = (f) => avecP.filter((s) => f(s.pointage)).length;
   const attendus = avecP.filter((s) => s.status === "confirmed" && !s.bench);
   const noShow = attendus.filter((s) => s.pointage === "absent").length;
   const benchPointes = avecP.filter((s) => s.bench);
-  const appeles = benchPointes.filter((s) => s.pointage === "present" || s.pointage === "retard").length;
+  const appeles = benchPointes.filter((s) => window.ptPresent(s.pointage)).length;
   // par joueur
   const parJ = {};
   avecP.forEach((s) => {
     const k = s.compteId ? D.comptesById[s.compteId] ? D.comptesById[s.compteId].nom : "?" : s.pseudo + " (sans compte)";
-    const p = parJ[k] || (parJ[k] = { n: 0, ok: 0, retard: 0, abs: 0, seq: [] });
-    p.n++;if (s.pointage !== "absent") p.ok++;if (s.pointage === "retard") p.retard++;if (s.pointage === "absent") p.abs++;
+    const p = parJ[k] || (parJ[k] = { n: 0, ok: 0, retard: 0, abs: 0, pts: 0, seq: [] });
+    p.n++;if (window.ptPresent(s.pointage)) p.ok++;if (window.ptRetard(s.pointage)) p.retard++;if (window.ptAbsent(s.pointage)) p.abs++;
+    p.pts += window.ptPoints(s.pointage);
     p.seq.push([s.ev.start, s.pointage]);
   });
   const retours = Object.entries(parJ).filter(([, p]) => {
     const seq = p.seq.sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     let abs = 0;
-    for (const x of seq) {if (x === "absent") abs++;else {if (abs >= 2) return true;abs = 0;}}
+    for (const x of seq) {if (window.ptAbsent(x)) abs++;else {if (abs >= 2) return true;abs = 0;}}
     return false;
   }).map(([k]) => k);
   const parMois = {};
-  avecP.forEach((s) => {const m = moisDe(s.ev.date);const p = parMois[m] || (parMois[m] = [0, 0]);p[0]++;if (s.pointage !== "absent") p[1]++;});
+  avecP.forEach((s) => {const m = moisDe(s.ev.date);const p = parMois[m] || (parMois[m] = [0, 0]);p[0]++;if (window.ptPresent(s.pointage)) p[1]++;});
   // annulations tardives (moins de 24 h avant)
   const tardives = D.journal.filter((j) => {
     const ev = D.evById[j.evId];
@@ -489,24 +490,24 @@ function SecPresence({ D }) {
       {!avecP.length && <div className="sb-info">Le pointage se fait par l'organisateur après l'événement (bouton « Pointage de la présence » sous le roster). Les statistiques de présence apparaîtront dès les premiers pointages.</div>}
       <Tuiles>
         <Tuile label="Événements pointés" value={pointes.length} sub={"sur " + D.passes.length + " passés"} />
-        <Tuile label="Présents" value={n("present")} sub={fPct(pc(n("present"), avecP.length))} />
-        <Tuile label="En retard" value={n("retard")} sub={fPct(pc(n("retard"), avecP.length))} />
-        <Tuile label="Absents" value={n("absent")} sub={fPct(pc(n("absent"), avecP.length))} />
+        <Tuile label="Présents à l'heure" value={n((p) => p === "present")} sub={fPct(pc(n((p) => p === "present"), avecP.length))} />
+        <Tuile label="En retard" value={n(window.ptRetard)} sub={n((p) => p === "retard_np") + " non prévenu(s)"} />
+        <Tuile label="Absents" value={n(window.ptAbsent)} sub={n((p) => p === "absent") + " non prévenu(s)"} />
         <Tuile label="No-show" value={fPct(pc(noShow, attendus.length))} sub={noShow + " titulaires « Présent » non venus"} warn={pc(noShow, attendus.length) > 20} />
         <Tuile label="Remplaçants appelés" value={appeles} sub={"taux " + fPct(pc(appeles, benchPointes.length))} />
         <Tuile label="Annulations tardives" value={tardives.length} sub="moins de 24 h avant" />
       </Tuiles>
       <div className="sb-grid">
-        <Bloc titre="Présence par joueur" wide>
-          <Tableau cols={["Joueur", "Pointé", "Présence", "Retards", "Absences"]} limit={25}
-          rows={Object.entries(parJ).sort((a, b) => b[1].n - a[1].n).map(([k, p]) => [k, p.n, fPct(pc(p.ok, p.n)), p.retard, p.abs])} />
+        <Bloc titre="Points et présence par joueur" wide note={"Barème : " + window.POINTAGE_CODES.map((k) => window.POINTAGE_LABELS[k] + " " + window.fmtPoints(window.BAREME[k])).join(" · ")}>
+          <Tableau cols={["Joueur", "Points", "Pointé", "Présence", "Retards", "Absences"]} limit={25}
+          rows={Object.entries(parJ).sort((a, b) => b[1].pts - a[1].pts || b[1].n - a[1].n).map(([k, p]) => [k, (p.pts > 0 ? "+" : "") + p.pts, p.n, fPct(pc(p.ok, p.n)), p.retard, p.abs])} />
         </Bloc>
         <Bloc titre="Présence par événement" wide>
           <Tableau cols={["Événement", "Pointés", "Présents", "Retards", "Absents", "Taux"]} limit={15}
           rows={pointes.slice().reverse().map((e) => {
             const p = e.signups.filter((s) => s.pointage);
-            const c = (k) => p.filter((s) => s.pointage === k).length;
-            return [e.title + " · " + fJour(e.date), p.length, c("present"), c("retard"), c("absent"), fPct(pc(c("present") + c("retard"), p.length))];
+            const c = (f) => p.filter((s) => f(s.pointage)).length;
+            return [e.title + " · " + fJour(e.date), p.length, c((x) => x === "present"), c(window.ptRetard), c(window.ptAbsent), fPct(pc(c(window.ptPresent), p.length))];
           })} />
         </Bloc>
         <Bloc titre="Présence dans le temps (par mois)">
@@ -887,7 +888,7 @@ function SecTechnique({ D, stats }) {
 function SecApercu({ D, stats, go }) {
   const C = composition(D.signups);
   const pointes = D.signups.filter((s) => s.pointage && s.ev.date < D.todayIso);
-  const presence = pc(pointes.filter((s) => s.pointage !== "absent").length, pointes.length);
+  const presence = pc(pointes.filter((s) => window.ptPresent(s.pointage)).length, pointes.length);
   const aVenir = D.actifsEv.filter((e) => e.date >= D.todayIso);
   const prochains = aVenir.slice(0, 5);
   return (
@@ -942,7 +943,7 @@ function FicheEvenement({ D, evId, setEvId }) {
         <Tuile label="Remplaçants" value={c.bench} />
         <Tuile label="Tank / Heal / DPS" value={(C.roles.Tank || 0) + " / " + (C.roles.Soigneur || 0) + " / " + (C.roles.DPS || 0)} />
         <Tuile label="ilvl moyen" value={C.ilvls.length ? Math.round(moy(C.ilvls)) : "—"} />
-        <Tuile label="Présence réelle" value={p.length ? fPct(pc(p.filter((s) => s.pointage !== "absent").length, p.length)) : "—"} sub={p.length ? p.length + " pointés" : "non pointé"} />
+        <Tuile label="Présence réelle" value={p.length ? fPct(pc(p.filter((s) => window.ptPresent(s.pointage)).length, p.length)) : "—"} sub={p.length ? p.length + " pointés" : "non pointé"} />
         <Tuile label="Durée" value={e.realEnd ? e.time + " – " + e.realEnd : window.fmtHours(e)} sub={e.realEnd ? "réelle" : "prévue"} />
       </Tuiles>
       <div className="sb-grid">
@@ -986,7 +987,7 @@ function FicheJoueur({ D, stats, compteId, setCompteId }) {
         <Tuile label="Personnages" value={persos.length} />
         <Tuile label="Participations" value={presentEv.size} sub={"sur " + evPasses.size + " événements passés inscrits"} />
         <Tuile label="Taux de participation" value={fPct(pc(presentEv.size, D.passes.length))} sub={"des " + D.passes.length + " événements passés"} />
-        <Tuile label="Présence réelle" value={pointes.length ? fPct(pc(pointes.filter((s) => s.pointage !== "absent").length, pointes.length)) : "—"} sub={pointes.filter((s) => s.pointage === "retard").length + " retard(s) · " + pointes.filter((s) => s.pointage === "absent").length + " absence(s)"} />
+        <Tuile label="Présence réelle" value={pointes.length ? fPct(pc(pointes.filter((s) => window.ptPresent(s.pointage)).length, pointes.length)) : "—"} sub={pointes.filter((s) => window.ptRetard(s.pointage)).length + " retard(s) · " + pointes.filter((s) => window.ptAbsent(s.pointage)).length + " absence(s) · " + window.fmtPoints(pointes.reduce((t, s) => t + window.ptPoints(s.pointage), 0))} />
       </Tuiles>
       <div className="sb-grid">
         <Bloc titre="Personnages">
@@ -995,7 +996,7 @@ function FicheJoueur({ D, stats, compteId, setCompteId }) {
         <Bloc titre="Participations par type"><Barres items={parType} /></Bloc>
         <Bloc titre="Événements" wide>
           <Tableau cols={["Date", "Événement", "Personnage", "Statut", "Pointage"]} limit={25}
-          rows={ins.map((s) => [fJour(s.ev.date), s.ev.title, s.pseudo + " (" + s.spec + ")", s.bench ? "remplaçant" : (window.STATUSES[s.status] || {}).label, ({ present: "Présent", retard: "En retard", absent: "Absent" })[s.pointage] || "—"])} />
+          rows={ins.map((s) => [fJour(s.ev.date), s.ev.title, s.pseudo + " (" + s.spec + ")", s.bench ? "remplaçant" : (window.STATUSES[s.status] || {}).label, (window.POINTAGE_LABELS[s.pointage] ? window.POINTAGE_LABELS[s.pointage] + " (" + window.fmtPoints(window.ptPoints(s.pointage)) + ")" : "—")])} />
         </Bloc>
         <Bloc titre="Activité" wide>
           <Tableau cols={["Quand", "Action", "Événement"]} limit={25} rows={journal.map((j) => [fDate(j.quand), actionLabel(j.action), (D.evById[j.evId] || {}).title || "—"])} vide="Aucune action journalisée." />
