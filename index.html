@@ -946,6 +946,119 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
   .calv-bar{font-size:0;height:8px;line-height:8px;padding:0;}
   .calv-title{font-size:18px;}
 }
+
+/* ===================== v27 : style compact (proposition A) =====================
+   Même identité (sombre, or, Cinzel), espacements et tailles resserrés d'environ 25 %. */
+:root{--radius:10px;}
+.organizer-main,.member{padding-top:18px;padding-bottom:40px;}
+/* bandeau */
+.topbar{padding-top:10px;padding-bottom:10px;gap:16px;}
+.brand{gap:11px;}
+.brand-sigil{width:36px;height:36px;font-size:17px;border-radius:9px;}
+.brand-name{font-size:18px;}
+.global-banner,.report-btn{height:38px;}
+.global-banner{border-radius:9px;}
+.gb-img{height:38px;width:66px;}
+.report-btn{padding:0 12px;font-size:13px;border-radius:9px;}
+.viewnav{padding:3px;border-radius:9px;}
+.acc-chip{padding:3px 10px 3px 3px;border-radius:9px;}
+.acc-avatar{width:30px;height:30px;border-radius:7px;}
+@media (min-width:641px){.vnav-btn{padding:7px 12px;font-size:13.5px;}}
+/* boutons, champs */
+.seg-btn{padding:6px 8px;font-size:13px;border-radius:7px;}
+.oi-btn{padding:5px 11px;font-size:12px;border-radius:7px;}
+.inp{padding:8px 11px;font-size:14px;border-radius:8px;}
+.btn-primary{padding:10px;font-size:14px;border-radius:9px;}
+.field{gap:5px;margin-bottom:11px;}
+.type-opt{padding:8px;border-radius:8px;}
+/* liste des événements */
+.listing{gap:12px;}
+.listing-items,.listing-month{gap:6px;}
+.listing-month-title{margin-top:2px;}
+@media (min-width:901px){.listing-row{grid-template-columns:118px minmax(0,1fr) 150px 150px;}}
+.listing-row{gap:14px;padding:8px 14px 8px 16px;border-radius:10px;}
+.lr-date{width:50px;padding:3px 0;border-radius:8px;}
+.lr-num{font-size:18px;}
+.lr-day,.lr-month{font-size:10px;}
+.lr-year{font-size:9.5px;}
+.lr-title{font-size:15px;}
+.lr-main{gap:2px;}
+.lr-l2{font-size:13px;}
+.lr-l3{font-size:12px;}
+.lr-cta{height:32px;font-size:13px;}
+/* calendrier */
+.calv{gap:10px;}
+.calv-title{font-size:19px;}
+.calm-day{min-height:96px;padding:4px 0 6px;gap:3px;}
+.calv-bar{height:20px;line-height:18px;font-size:11.5px;}
+.cal,.evlist{padding:14px;}
+/* fiche */
+.fiche-bar{margin-bottom:10px;}
+.detail{border-radius:14px;}
+.detail-head{padding:18px 24px 14px;}
+.dh-title{font-size:25px;margin-bottom:8px;}
+.dh-desc{margin-top:8px;}
+.detail-roster{padding:16px 20px;}
+.detail-signup{padding:16px 18px;}
+.detail-foot{padding:0 20px 14px;}
+.panel-title{font-size:15px;margin-bottom:10px;}
+.su-head{margin-bottom:12px;}
+.su-title{font-size:15px;}
+.roster-col{padding:9px;min-height:0;}
+.rc-head{margin-bottom:8px;padding-bottom:7px;}
+.pvp-group{padding:6px 8px;gap:3px;}
+.inv-wrap,.points-fiche{margin-top:14px;}
+.inv-block{padding:8px 10px;}
+.inv-text{font-size:12px;line-height:1.45;}
+.my-signups{margin-bottom:12px;padding-bottom:12px;}
+.my-signup{padding:7px 9px;margin-bottom:5px;}
+.pointage-box{margin-top:12px;padding-top:10px;}
+.activity{margin-top:12px;padding-top:10px;}
+.activity-item{padding:2px 0;font-size:12.5px;}
+/* organiser */
+.org{gap:20px;}
+.org-form-wrap{top:72px;}
+.org-form{padding:18px;}
+.org-form-head{margin-bottom:12px;}
+.org-items{gap:6px;}
+.oi-main{padding:9px 12px;}
+.oi-title{font-size:14.5px;margin-bottom:3px;}
+.oi-actions{flex-direction:row;align-items:center;gap:5px;padding:8px 10px;}
+@media (max-width:640px){.oi-actions{flex-wrap:wrap;}}
+/* statistiques et administration */
+.sb-layout{grid-template-columns:210px minmax(0,1fr);gap:16px;}
+.sb-side{padding:10px 8px;gap:10px;}
+.sb-side .sb-tab{padding:5px 10px;}
+.sb-tab{padding:5px 11px;font-size:12.5px;}
+.sb-body{gap:12px;}
+.sb-grid{gap:10px;}
+.sb-bloc{padding:12px 14px;}
+.stat-grid{gap:8px;margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));}
+.stat-tile{padding:10px 12px;}
+.stat-value{font-size:24px;}
+.sb-bloc .stat-value{font-size:19px;}
+.sb-bloc .stat-tile{padding:9px 11px;}
+.sb-table td,.sb-table th{padding:4px 7px;}
+.admin-help{margin-bottom:12px;font-size:13px;}
+.at-row{padding:7px 12px;}
+.settings{padding:16px;}
+.signal-item{padding:10px 12px;border-radius:9px;}
+.signal-list{gap:7px;}
+/* compte */
+.acc-id{padding:10px 12px;}
+.char-item{padding:7px 10px;}
+.char-list{gap:6px;}
+.modal-head{padding:12px 16px;}
+.modal-body{padding:14px 16px 18px;}
+.gate-card{padding:20px;}
+/* mobile */
+@media (max-width:640px){
+  .topbar{padding-top:8px;padding-bottom:8px;}
+  .organizer-main,.member{padding-top:12px;}
+  .detail-head{padding:14px 14px 12px;}
+  .dh-title{font-size:21px;}
+  .detail-roster,.detail-signup{padding:12px;}
+}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -957,16 +1070,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=26"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=26"></script>
-<script type="text/babel" src="data.jsx?v=26"></script>
-<script type="text/babel" src="components.jsx?v=26"></script>
-<script type="text/babel" src="accounts.jsx?v=26"></script>
-<script type="text/babel" src="admin.jsx?v=26"></script>
-<script type="text/babel" src="stats.jsx?v=26"></script>
-<script type="text/babel" src="stats-staff.jsx?v=26"></script>
-<script type="text/babel" src="organizer.jsx?v=26"></script>
-<script type="text/babel" src="public.jsx?v=26"></script>
-<script type="text/babel" src="app.jsx?v=26"></script>
+<script src="config.js?v=27"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=27"></script>
+<script type="text/babel" src="data.jsx?v=27"></script>
+<script type="text/babel" src="components.jsx?v=27"></script>
+<script type="text/babel" src="accounts.jsx?v=27"></script>
+<script type="text/babel" src="admin.jsx?v=27"></script>
+<script type="text/babel" src="stats.jsx?v=27"></script>
+<script type="text/babel" src="stats-staff.jsx?v=27"></script>
+<script type="text/babel" src="organizer.jsx?v=27"></script>
+<script type="text/babel" src="public.jsx?v=27"></script>
+<script type="text/babel" src="app.jsx?v=27"></script>
 </body>
 </html>
