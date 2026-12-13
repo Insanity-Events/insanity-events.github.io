@@ -86,9 +86,11 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
   }
 
   const [filtre, setFiltre] = useStateOrg("miens");
+  const [ordre, setOrdreState] = useStateOrg(() => {try {return localStorage.getItem("wow_org_ordre") === "desc" ? "desc" : "asc";} catch (e) {return "asc";}});
+  const setOrdre = (o) => {setOrdreState(o);try {localStorage.setItem("wow_org_ordre", o);} catch (e) {}};
   const sorted = useMemoOrg(() => [...events].
   filter((e) => filtre === "tous" || e.canEdit).
-  sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), [events, filtre]);
+  sort((a, b) => (ordre === "desc" ? -1 : 1) * (a.date + a.time).localeCompare(b.date + b.time)), [events, filtre, ordre]);
 
   return (
     <div className="org">
@@ -262,6 +264,10 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
             <button type="button" className={"seg-btn" + (filtre === "miens" ? " on" : "")} onClick={() => setFiltre("miens")}>Gérés par moi</button>
             <button type="button" className={"seg-btn" + (filtre === "tous" ? " on" : "")} onClick={() => setFiltre("tous")}>Tous</button>
           </div>
+          <div className="seg org-ordre" role="group" aria-label="Ordre d'affichage">
+            <button type="button" className={"seg-btn" + (ordre === "asc" ? " on" : "")} onClick={() => setOrdre("asc")} title="Du plus ancien au plus lointain">↓ Plus anciens d'abord</button>
+            <button type="button" className={"seg-btn" + (ordre === "desc" ? " on" : "")} onClick={() => setOrdre("desc")} title="Du plus lointain au plus ancien">↑ Plus lointains d'abord</button>
+          </div>
         </div>
         {sorted.length === 0 && <div className="org-empty">{filtre === "miens" ? "Tu n'organises encore aucun événement. Crée-en un avec le formulaire." : "Aucun événement."}</div>}
         <div className="org-items">
@@ -269,12 +275,13 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
             const { total } = window.rosterCounts(ev);
             const t = window.EVENT_TYPES[ev.type];
             return (
-              <div key={ev.id} className={"org-item" + (editId === ev.id ? " editing" : "")}>
+              <div key={ev.id} className={"org-item" + (editId === ev.id ? " editing" : "") + (ev.ended ? " ended" : "")}>
                 <div className="oi-spine" style={{ background: t.color }}></div>
                 <div className="oi-main">
                   <div className="oi-top">
                     <window.TypeTag type={ev.type} small />
                     <span className="oi-date">{window.fmtShort(ev.date, window.multiJours(ev))} · {window.fmtHours(ev)}</span>
+                    {ev.ended && <span className="oi-ended">Terminé</span>}
                   </div>
                   <button type="button" className="oi-title oi-link" title="Ouvrir l'événement" onClick={() => onOpen && onOpen(ev)}>{ev.title}{ev.cancelled && <span className="cancel-badge">Annulé</span>}</button>
                   <div className="oi-meta">

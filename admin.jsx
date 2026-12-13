@@ -16,6 +16,12 @@ function AdminPanel(props) {
   const ouverts = isAdmin ? (props.signalements || []).filter((x) => x.statut !== "resolu").length : 0;
   const goTo = (k) => setTab(k === "dashboard" || k === "signalements" ? "atraiter" : k);
   return (
+    <div className="admin-page">
+    <div className="stats-head admin-head">
+      <h2 className="panel-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>Administration</h2>
+      <span className="sb-note">{isAdmin ? "Réservé à l'administrateur" : "Réservé à l'administration et aux modérateurs"}</span>
+      {isAdmin && props.onSimulate && <div className="sb-head-right"><SimulationRapide onSimulate={props.onSimulate} /></div>}
+    </div>
     <div className="admin sb-layout">
       <nav className="sb-side admin-nav" aria-label="Rubriques de l'administration">
         {rubriques.map((r) =>
@@ -36,7 +42,6 @@ function AdminPanel(props) {
               {rub.tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={"admin-subtab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}
             </div>
           }
-          {isAdmin && props.onSimulate && <SimulationRapide onSimulate={props.onSimulate} />}
         </div>
         {tab === "atraiter" && <AdminATraiter {...props} isAdmin={isAdmin} goTo={goTo} />}
         {tab === "comptes" && <AdminComptes {...props} isAdmin={isAdmin} />}
@@ -46,6 +51,7 @@ function AdminPanel(props) {
         {tab === "categories" && isAdmin && <AdminCategories {...props} />}
         {tab === "reglages" && isAdmin && <div className="reglages-grid"><AdminParametres {...props} /><AdminBareme {...props} /></div>}
       </div>
+    </div>
     </div>);
 }
 
