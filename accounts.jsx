@@ -242,16 +242,20 @@ function CharacterFields({ value, onChange }) {
 // Royaume : champ libre avec suggestions (liste des royaumes francophones) — on peut choisir dans la liste
 // ou taper n'importe quel autre nom de serveur.
 function RealmField({ value, onChange }) {
-  const id = React.useId ? "realms-" + React.useId().replace(/:/g, "") : "realms-fr";
+  const inList = window.REALMS_FR.includes(value);
+  const [other, setOther] = React.useState(!!value && !inList);
   return (
     <div className="field">
       <span className="field-label">Royaume</span>
-      <input className="inp realm-input" list={id} value={value} maxLength={40} autoComplete="off"
-      placeholder="Choisis dans la liste ou tape le nom du serveur" onChange={(e) => onChange(e.target.value)} />
-      <datalist id={id}>
-        {window.REALMS_FR.map((r) => <option key={r} value={r} />)}
-      </datalist>
-      <span className="field-hint">Serveur absent de la liste ? Tape simplement son nom.</span>
+      <select className="inp" value={other ? "__autre" : value} onChange={(e) => {
+        if (e.target.value === "__autre") {setOther(true);onChange("");} else
+        {setOther(false);onChange(e.target.value);}
+      }}>
+        <option value="">— Choisir —</option>
+        {window.REALMS_FR.map((r) => <option key={r} value={r}>{r}</option>)}
+        <option value="__autre">Autre royaume…</option>
+      </select>
+      {other && <input className="inp realm-other" value={value} onChange={(e) => onChange(e.target.value)} placeholder="Nom du royaume" maxLength={40} autoFocus />}
     </div>);
 }
 
