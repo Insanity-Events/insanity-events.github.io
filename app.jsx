@@ -249,6 +249,7 @@ function App() {
     point: (evenementId, payload) => act("pointer", { evenementId, ...payload }),
     genLink: (evenementId, desactiver) => act("genererLien", { evenementId, desactiver: !!desactiver }),
     status: (inscriptionId, statut) => act("modifierInscription", { inscriptionId, statut }).catch((e) => setLoadErr(e.message)),
+    leader: (s, groupe) => act("definirLeader", { inscriptionId: s.id, leader: !s.leader, autres: groupe.filter((m) => m.id !== s.id).map((m) => m.id) }).catch((e) => setLoadErr(e.message)),
   };
   const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
   const deleteAccount = (compteId) => act("supprimerCompte", { compteId });

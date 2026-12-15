@@ -72,6 +72,14 @@ function RoleChip({ role, count }) {
 }
 
 // Icône du rôle (tank / soigneur / DPS) affichée dans les groupes à la place de la spécialisation
+// Couronne jaune : chef de groupe désigné par l'organisateur
+function LeaderCrown() {
+  return (
+    <span className="rm-leader" title="Chef de groupe" aria-label="Chef de groupe" role="img">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 7.5l4.6 3.6L12 4.5l4.4 6.6L21 7.5l-1.9 10.2H4.9L3 7.5zm2 11.7h14v1.8H5v-1.8z" /></svg>
+    </span>);
+}
+
 function RoleIcon({ role, spec }) {
   const r = window.ROLES[role];
   if (!r) return <span className="rm-spec">{spec}</span>;
@@ -387,15 +395,22 @@ function StatusPicker({ s, onStatus }) {
     </select>);
 }
 
-function GroupMember({ s, edit, max, allowNew, onMove, onStatus, showFaction, rank }) {
+function GroupMember({ s, edit, max, allowNew, onMove, onStatus, showFaction, rank, onLeader }) {
   const withPicker = edit && onMove && max != null && s.status === "confirmed" && !s.bench;
+  const withLeader = edit && onLeader && s.status === "confirmed" && !s.bench;
   return (
     <div className={"gm-row" + (s.pinned ? " pinned" : "")}>
       {showFaction && <span className="gm-faction" style={{ color: FACTION_COLORS[s.faction] || "var(--muted)" }} title={s.faction}>{s.faction === "Horde" ? "H" : s.faction === "Alliance" ? "A" : "·"}</span>}
       <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} rank={rank} />
       {s.pinned && withPicker && <span className="gm-pin" title="Placé à la main par l'organisateur">📌</span>}
-      {(withPicker || edit && onStatus) &&
+      {(withPicker || withLeader || edit && onStatus) &&
       <div className="gm-tools">
+          {withLeader &&
+        <button type="button" className={"leader-toggle" + (s.leader ? " on" : "")} onClick={() => onLeader(s)}
+        title={s.leader ? "Retirer le rôle de chef de groupe" : "Désigner chef de groupe"} aria-pressed={!!s.leader} aria-label={s.leader ? "Retirer le rôle de chef de groupe" : "Désigner chef de groupe"}>
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 7.5l4.6 3.6L12 4.5l4.4 6.6L21 7.5l-1.9 10.2H4.9L3 7.5zm2 11.7h14v1.8H5v-1.8z" /></svg>
+            </button>
+        }
           {withPicker && <GroupPicker s={s} max={max} allowNew={allowNew} onMove={onMove} />}
           {edit && onStatus && <StatusPicker s={s} onStatus={onStatus} />}
         </div>
@@ -431,7 +446,7 @@ function GroupToolbar({ edit, setEdit, hasManual, onReset, busy, children, label
     </div>);
 }
 
-function PvpSide({ event, faction, edit, onMove, onStatus }) {
+function PvpSide({ event, faction, edit, onMove, onStatus, onLeader }) {
   const list = sideCount(event, faction);
   const benchList = sideBench(event, faction);
   const r = window.pvpRule(event, list.length + benchList.length);
@@ -454,7 +469,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus }) {
           return (
             <div key={i} className={"pvp-group" + (over ? " over" : "")}>
               <div className="pvp-group-title">{groupWord} {i + 1}{over ? " · " + g.members.length + "/" + r.groupSize + " (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} onLeader={onLeader ? (x) => onLeader(x, g.members) : null} />)}
               {!heal && free > 0 && <div className="pvp-slot heal">✚ soigneur</div>}
               {Array.from({ length: Math.max(0, free - (heal ? 0 : 1)) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
             </div>);
@@ -486,7 +501,7 @@ function PvpRoster({ event, canManage, groupActions }) {
         <LinkButton event={event} actions={groupActions} />
       </GroupToolbar>}
       <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
-        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} />)}
+        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} onLeader={groupActions ? groupActions.leader : null} />)}
       </div>
       <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} showFaction={sides.length > 1 || sides[0] === null} />
       {canManage && <InvGroups blocks={invBlocksPvp(event)} />}
@@ -585,6 +600,7 @@ function RosterMember({ s, dim, rank, noPts }) {
       <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>)}
       {s.comment && <span className="rm-comment" title={s.comment}>💬</span>}
       {!noPts && s.pointage && <PtsBadge p={s.pointage} />}
+      {s.leader && <LeaderCrown />}
       <RoleIcon role={s.role} spec={s.spec} />
     </div>);
 
@@ -617,7 +633,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
           return (
             <div key={i} className={"pvp-group" + (complete ? " complete" : "") + (over ? " over" : "")}>
               <div className="pvp-group-title">Groupe {i + 1}{complete ? " · complet" : ""}{over ? " · " + g.members.length + "/5 (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} onStatus={onStatus} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} onStatus={onStatus} onLeader={groupActions ? (x) => groupActions.leader(x, g.members) : null} />)}
               {needTank && slot("tank", "t")}
               {needHeal && slot("heal", "h")}
               {Array.from({ length: free }, (_, k) => slot("dps", "d" + k))}

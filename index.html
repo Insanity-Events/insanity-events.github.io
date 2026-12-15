@@ -1122,6 +1122,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 .gm-tools{flex:0 0 auto;flex-basis:auto;margin-left:auto;justify-content:flex-end;align-items:center;}
 .gm-row:has(.group-pick){padding-bottom:4px;}
 .gm-tools .status-pick,.gm-tools .group-pick{height:26px;flex-basis:auto;}
+
+/* v33 : chef de groupe (couronne jaune) */
+.rm-leader{display:inline-flex;align-items:center;color:#F5C542;margin-left:auto;flex-shrink:0;filter:drop-shadow(0 0 3px rgba(245,197,66,.35));}
+.rmember .rm-leader + .rm-role,.rmember .rm-leader + .rm-spec{margin-left:3px !important;}
+.gm-tools{max-width:100%;min-width:0;flex-wrap:wrap;row-gap:4px;}
+.gm-tools .group-pick{flex:1 1 80px;min-width:0;}
+.gm-tools .status-pick{flex:0 1 auto;min-width:0;max-width:100%;}
+.leader-toggle{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border-radius:6px;border:1px solid var(--border2);background:transparent;color:var(--muted);cursor:pointer;}
+.leader-toggle:hover{color:#F5C542;border-color:rgba(245,197,66,.5);}
+.leader-toggle.on{color:#F5C542;background:rgba(245,197,66,.14);border-color:rgba(245,197,66,.6);}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -1133,16 +1143,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=32"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=32"></script>
-<script type="text/babel" src="data.jsx?v=32"></script>
-<script type="text/babel" src="components.jsx?v=32"></script>
-<script type="text/babel" src="accounts.jsx?v=32"></script>
-<script type="text/babel" src="admin.jsx?v=32"></script>
-<script type="text/babel" src="stats.jsx?v=32"></script>
-<script type="text/babel" src="stats-staff.jsx?v=32"></script>
-<script type="text/babel" src="organizer.jsx?v=32"></script>
-<script type="text/babel" src="public.jsx?v=32"></script>
-<script type="text/babel" src="app.jsx?v=32"></script>
+<script src="config.js?v=33"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=33"></script>
+<script type="text/babel" src="data.jsx?v=33"></script>
+<script type="text/babel" src="components.jsx?v=33"></script>
+<script type="text/babel" src="accounts.jsx?v=33"></script>
+<script type="text/babel" src="admin.jsx?v=33"></script>
+<script type="text/babel" src="stats.jsx?v=33"></script>
+<script type="text/babel" src="stats-staff.jsx?v=33"></script>
+<script type="text/babel" src="organizer.jsx?v=33"></script>
+<script type="text/babel" src="public.jsx?v=33"></script>
+<script type="text/babel" src="app.jsx?v=33"></script>
 </body>
 </html>
