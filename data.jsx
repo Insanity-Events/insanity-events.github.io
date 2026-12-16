@@ -357,20 +357,48 @@ function eclaircir(hex) {
   const c = (v) => Math.min(255, Math.round(v + (255 - v) * 0.28));
   return "#" + [n >> 16 & 255, n >> 8 & 255, n & 255].map((v) => c(v).toString(16).padStart(2, "0")).join("");
 }
-// Modifie les couleurs utilisées partout (types d'événements, statuts, factions). Renvoie les variables CSS --ok/--warn/--bad.
-function applyPalette(mode) {
-  const p = PALETTES[mode] || null;
-  Object.keys(EVENT_TYPES).forEach((k) => {
-    EVENT_TYPES[k].color = p ? p.types[k] : PALETTE_ORIGINALE.types[k].color;
-    EVENT_TYPES[k].accent = p ? eclaircir(p.types[k]) : PALETTE_ORIGINALE.types[k].accent;
-  });
-  STATUSES.confirmed.color = p ? p.ok : PALETTE_ORIGINALE.statuts.confirmed.color;
-  STATUSES.tentative.color = p ? p.warn : PALETTE_ORIGINALE.statuts.tentative.color;
-  if (window.FACTION_COLORS) {
-    window.FACTION_COLORS.Alliance = p ? p.factions.Alliance : "#4A8FE7";
-    window.FACTION_COLORS.Horde = p ? p.factions.Horde : "#D8434A";
+// Mode clair : fonce une couleur jusqu'à ce qu'elle reste lisible sur fond blanc ou gris clair.
+function lumiere(r, g, b) {
+  const f = (v) => {v /= 255;return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);};
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+const _encre = {};
+function encre(hex, cible) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return hex;
+  const k = hex + (cible || 5.2);
+  if (_encre[k]) return _encre[k];
+  const n = parseInt(hex.slice(1), 16);
+  let r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+  for (let i = 0; i < 60 && 1.05 / (lumiere(r, g, b) + 0.05) < (cible || 5.2); i++) {
+    r = Math.round(r * 0.94);g = Math.round(g * 0.94);b = Math.round(b * 0.94);
   }
-  return p ? { "--ok": p.ok, "--warn": p.warn, "--bad": p.bad } : {};
+  return _encre[k] = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+window.encre = encre;
+const COULEURS_ORIGINE = {
+  classes: Object.fromEntries(Object.keys(CLASSES).map((k) => [k, CLASSES[k].color])),
+  roles: Object.fromEntries(Object.keys(ROLES).map((k) => [k, ROLES[k].color]))
+};
+// Modifie les couleurs utilisées partout (types d'événements, statuts, factions, classes, rôles).
+// Renvoie les variables CSS --ok/--warn/--bad. En mode clair, toutes ces couleurs sont foncées pour rester lisibles.
+function applyPalette(mode, clair) {
+  const p = PALETTES[mode] || null;
+  const f = (c) => clair ? encre(c) : c;
+  Object.keys(EVENT_TYPES).forEach((k) => {
+    EVENT_TYPES[k].color = f(p ? p.types[k] : PALETTE_ORIGINALE.types[k].color);
+    EVENT_TYPES[k].accent = f(p ? eclaircir(p.types[k]) : PALETTE_ORIGINALE.types[k].accent);
+  });
+  STATUSES.confirmed.color = f(p ? p.ok : PALETTE_ORIGINALE.statuts.confirmed.color);
+  STATUSES.tentative.color = f(p ? p.warn : PALETTE_ORIGINALE.statuts.tentative.color);
+  Object.keys(STATUSES).forEach((k) => {if (k !== "confirmed" && k !== "tentative") STATUSES[k].color = f(PALETTE_ORIGINALE.statuts[k].color);});
+  Object.keys(CLASSES).forEach((k) => {CLASSES[k].color = f(COULEURS_ORIGINE.classes[k]);});
+  Object.keys(ROLES).forEach((k) => {ROLES[k].color = f(COULEURS_ORIGINE.roles[k]);});
+  if (window.FACTION_COLORS) {
+    window.FACTION_COLORS.Alliance = f(p ? p.factions.Alliance : "#4A8FE7");
+    window.FACTION_COLORS.Horde = f(p ? p.factions.Horde : "#D8434A");
+  }
+  const v = p ? { ok: p.ok, warn: p.warn, bad: p.bad } : { ok: "#3FB950", warn: "#D9A406", bad: "#D8434A" };
+  return p || clair ? { "--ok": f(v.ok), "--warn": f(v.warn), "--bad": f(v.bad) } : {};
 }
 window.applyPalette = applyPalette;
 

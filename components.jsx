@@ -591,10 +591,11 @@ function RosterColumn({ role, signups, edit, onStatus }) {
 function RosterMember({ s, dim, rank, noPts }) {
   const c = window.CLASSES[s.cls];
   return (
-    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={(s.race ? s.race + " · " : "") + s.cls + (s.realm ? " · " + s.realm : "") + (s.comment ? "\n« " + s.comment + " »" : "")}>
+    <div className={"rmember" + (dim ? " dim" : "") + (s.mine ? " mine" : "")} title={(s.level ? "Niveau " + s.level + " · " : "") + (s.race ? s.race + " · " : "") + s.cls + (s.realm ? " · " + s.realm : "") + (s.comment ? "\n« " + s.comment + " »" : "")}>
       {rank && <span className="rm-rank">{rank}</span>}
       <ClassDot cls={s.cls} />
       <span className="rm-name" style={{ color: c ? c.color : "#ccc" }}>{s.pseudo}</span>
+      {s.level > 0 && <span className="rm-lvl" title={"Niveau " + s.level}>{s.level}</span>}
       {s.manual && (s.viaLink ?
       <span className="rm-manual" title="Inscrit via le lien unique (pas de compte sur le site)">🔗</span> :
       <span className="rm-manual" title="Ajouté à la main par l'organisateur (pas de compte sur le site)">✎</span>)}
@@ -850,7 +851,7 @@ function SignupInner({ event, me, mine, editing, busy, onSubmit, onCancel }) {
               <button type="button" key={c.id} className={"char-pill" + (charId === c.id ? " on" : "")} disabled={taken || blocked}
               title={taken ? "Déjà inscrit" : blocked ? "Réservé à la faction " + event.faction : ""}
               style={charId === c.id ? { borderColor: col, background: col + "22" } : {}} onClick={() => pick(c.id)}>
-                <ClassDot cls={c.cls} /><span style={{ color: col }}>{c.name}</span>{taken && <span className="cp-tag">inscrit</span>}
+                <ClassDot cls={c.cls} /><span style={{ color: col }}>{c.name}</span>{c.level > 0 && <span className="cp-lvl">niv. {c.level}</span>}{taken && <span className="cp-tag">inscrit</span>}
               </button>);
           })}
           <button type="button" className={"char-pill add" + (isNew ? " on" : "")} onClick={() => pick("new")}>+ Nouveau personnage</button>

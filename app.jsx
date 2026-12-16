@@ -40,8 +40,8 @@ function useSystemDark() {
 function prefsStyle(prefs, baseTheme, systemDark, t) {
   const clair = prefs.theme === "clair" || prefs.theme === "systeme" && !systemDark;
   const vars = clair ? THEMES.Clair : THEMES[baseTheme] || THEMES.Nocturne;
-  const pal = window.applyPalette ? window.applyPalette(prefs.daltonien) : {};
-  const style = { ...vars, "--gold": clair && t.accent === "#C9A227" ? "#9A7A10" : t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont, ...pal };
+  const pal = window.applyPalette ? window.applyPalette(prefs.daltonien, clair) : {};
+  const style = { ...vars, "--gold": clair ? window.encre(t.accent === "#C9A227" ? "#9A7A10" : t.accent) : t.accent, "--radius": t.radius + "px", "--font-display": t.displayFont, ...pal };
   if (prefs.contraste) Object.assign(style, clair ?
   { "--muted": "#33364A", "--border": "rgba(0,0,0,0.35)", "--border2": "rgba(0,0,0,0.5)", "--text": "#000" } :
   { "--muted": "#D3D5E0", "--border": "rgba(255,255,255,0.3)", "--border2": "rgba(255,255,255,0.45)", "--text": "#fff" });

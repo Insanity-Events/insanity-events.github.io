@@ -206,13 +206,20 @@ function CharacterFields({ value, onChange }) {
           )}
         </div>
       </div>
-      <label className="field">
-        <span className="field-label">Race</span>
-        <select className="inp" value={v.race} onChange={(e) => set({ race: e.target.value })}>
-          <option value="">— Choisir —</option>
-          {raceOptions.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-      </label>
+      <div className="field-row">
+        <label className="field">
+          <span className="field-label">Race</span>
+          <select className="inp" value={v.race} onChange={(e) => set({ race: e.target.value })}>
+            <option value="">— Choisir —</option>
+            {raceOptions.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </label>
+        <label className="field field-niveau">
+          <span className="field-label">Niveau</span>
+          <input className="inp level-input" inputMode="numeric" maxLength={3}
+          value={v.level || ""} placeholder="ex. 90" onChange={(e) => set({ level: e.target.value })} />
+        </label>
+      </div>
       <div className="field">
         <span className="field-label">Classe</span>
         <div className="class-grid">
@@ -239,8 +246,6 @@ function CharacterFields({ value, onChange }) {
 
 }
 
-// Royaume : champ libre avec suggestions (liste des royaumes francophones) — on peut choisir dans la liste
-// ou taper n'importe quel autre nom de serveur.
 function RealmField({ value, onChange }) {
   const inList = window.REALMS_FR.includes(value);
   const [other, setOther] = React.useState(!!value && !inList);
@@ -280,10 +285,14 @@ function validateCharacter(c) {
   if (!c.race) return "Choisis une race.";
   if (!c.cls) return "Choisis une classe.";
   if (!c.spec) return "Choisis une spécialisation.";
+  if (c.level !== undefined && c.level !== "" && c.level !== 0) {
+    const n = Number(c.level);
+    if (!Number.isInteger(n) || n < 1 || n > 100) return "Le niveau doit être un nombre entier entre 1 et 100.";
+  }
   return "";
 }
 
-function emptyCharacter() {return { name: "", realm: "", faction: "Alliance", race: "", cls: "", spec: "" };}
+function emptyCharacter() {return { name: "", realm: "", faction: "Alliance", race: "", cls: "", spec: "", level: "" };}
 
 // ---- Fenêtre « Mon compte » : personnages + déconnexion ----
 // ---- Ce que peut faire chaque type de compte ----
@@ -460,7 +469,7 @@ function AccountModal({ me, busy, onClose, onSaveChar, onDeleteChar, onLogout, o
                   <window.ClassDot cls={c.cls} size={12} />
                   <div className="ci-main">
                     <div className="ci-name" style={{ color: col }}>{c.name}{c.main && <span className="main-badge" title="Personnage principal">★ main</span>}</div>
-                    <div className="ci-meta">{c.realm ? c.realm : <span className="ci-missing">royaume à renseigner</span>} · {c.race} · {c.cls} · {c.spec} · {c.faction}</div>
+                    <div className="ci-meta">{c.level ? <span className="ci-lvl">Niv. {c.level}</span> : null}{c.level ? " · " : ""}{c.realm ? c.realm : <span className="ci-missing">royaume à renseigner</span>} · {c.race} · {c.cls} · {c.spec} · {c.faction}</div>
                   </div>
                   <button className="oi-btn" onClick={() => setEdit({ ...c })}>Modifier</button>
                   <button className="oi-btn danger" disabled={busy}

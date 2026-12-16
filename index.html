@@ -1132,6 +1132,28 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 .leader-toggle{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border-radius:6px;border:1px solid var(--border2);background:transparent;color:var(--muted);cursor:pointer;}
 .leader-toggle:hover{color:#F5C542;border-color:rgba(245,197,66,.5);}
 .leader-toggle.on{color:#F5C542;background:rgba(245,197,66,.14);border-color:rgba(245,197,66,.6);}
+/* v35 — mode clair : textes lisibles */
+.app.light .banner-warn,.app.light .pvp-info.warn,.app.light .inv-warn,.app.light .ci-missing,.app.light .rw-item.same,.app.light .rw-item.same .rw-name,.app.light .rw-alert,.app.light .ms-bench{color:#7A5600;}
+.app.light .su-withdraw,.app.light .oi-btn.danger:hover{color:#B42318;}
+.app.light .su-withdraw:hover,.app.light .form-err{color:#9F1D14;}
+.app.light .banner-err{color:#9F1D14;}
+.app.light .rm-leader{color:#E0A800;filter:drop-shadow(0 0 .6px #5C4300) drop-shadow(0 0 .6px #5C4300);}
+.app.light .leader-toggle:hover,.app.light .leader-toggle.on{color:#B58500;}
+.app.light .org-item.ended{opacity:.72;filter:saturate(.3);}
+.app.light .rmember.dim{opacity:.78;}
+.app.light .pvp-slot{opacity:.8;}
+.app.light .rc-empty,.app.light .cat-item.hidden-cat,.app.light .calv-bar.passe{opacity:.75;}
+.app.light .cal-line.annule{opacity:.6;}
+.app.light .char-pill:disabled,.app.light button:disabled{opacity:.7;}
+.app.light .seg-btn:disabled{opacity:.55;}
+.app.light .pvp-slot.heal{opacity:.85;}
+.app.light .dh-badge.ko,.app.light .absent-name,.app.light .calw-ev.passe,.app.light .calw-empty{opacity:.85;}
+/* v35 — niveau du personnage */
+.field-row:has(.field-niveau){grid-template-columns:1fr 110px;}
+.level-input{font-family:var(--font-mono);}
+.rm-lvl{font-family:var(--font-mono);font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:5px;padding:0 4px;line-height:15px;flex-shrink:0;}
+.cp-lvl{font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-left:2px;}
+.ci-lvl{font-family:var(--font-mono);color:var(--text);}
 </style>
 <link id="gfont-Poppins" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap">
 <link id="gfont-Montserrat" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&amp;display=swap">
@@ -1143,16 +1165,16 @@ a.login-btn{text-decoration:none;display:inline-flex;align-items:center;}
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="config.js?v=34"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=34"></script>
-<script type="text/babel" src="data.jsx?v=34"></script>
-<script type="text/babel" src="components.jsx?v=34"></script>
-<script type="text/babel" src="accounts.jsx?v=34"></script>
-<script type="text/babel" src="admin.jsx?v=34"></script>
-<script type="text/babel" src="stats.jsx?v=34"></script>
-<script type="text/babel" src="stats-staff.jsx?v=34"></script>
-<script type="text/babel" src="organizer.jsx?v=34"></script>
-<script type="text/babel" src="public.jsx?v=34"></script>
-<script type="text/babel" src="app.jsx?v=34"></script>
+<script src="config.js?v=35"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=35"></script>
+<script type="text/babel" src="data.jsx?v=35"></script>
+<script type="text/babel" src="components.jsx?v=35"></script>
+<script type="text/babel" src="accounts.jsx?v=35"></script>
+<script type="text/babel" src="admin.jsx?v=35"></script>
+<script type="text/babel" src="stats.jsx?v=35"></script>
+<script type="text/babel" src="stats-staff.jsx?v=35"></script>
+<script type="text/babel" src="organizer.jsx?v=35"></script>
+<script type="text/babel" src="public.jsx?v=35"></script>
+<script type="text/babel" src="app.jsx?v=35"></script>
 </body>
 </html>
