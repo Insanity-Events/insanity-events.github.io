@@ -922,7 +922,7 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
 
 // ---- Joueurs sans compte, ajoutés à la main par l'organisateur ----
 function emptyManual(event) {
-  return { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "", ilvl: "" };
+  return { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "", ilvl: "", level: "" };
 }
 
 function ManualPlayerModal({ event, initial, busy, onSave, onClose }) {
@@ -949,6 +949,8 @@ function ManualPlayerForm({ event, initial, busy, onSave, onCancel, intro, submi
     if (!v.cls) return setErr("Choisis une classe.");
     const sp = specs.find((x) => x.name === v.spec);
     if (!sp) return setErr("Choisis une spécialisation.");
+    const lv = String(v.level || "").trim();
+    if (lv && !(/^\d{1,3}$/.test(lv) && +lv >= 1 && +lv <= 100)) return setErr("Le niveau doit être un nombre entier entre 1 et 100.");
     setErr("");
     try {
       await onSave({ ...v, name: v.name.trim(), realm: (v.realm || "").trim(), role: sp.role });
@@ -1002,10 +1004,16 @@ function ManualPlayerForm({ event, initial, busy, onSave, onCancel, intro, submi
           <span className="field-label">Commentaire (facultatif)</span>
           <input className="inp" value={v.comment} onChange={(e) => set({ comment: e.target.value })} maxLength={140} placeholder={commentPlaceholder || "Ex : vient via Discord, retard possible"} />
         </label>
-        <label className="field">
-          <span className="field-label">Niveau d'objet (ilvl, facultatif)</span>
-          <input className="inp ilvl-inp" type="number" min="0" max="2000" value={v.ilvl || ""} onChange={(e) => set({ ilvl: e.target.value })} placeholder="Ex : 680" />
-        </label>
+        <div className="field-row">
+          <label className="field">
+            <span className="field-label">Niveau du personnage (facultatif)</span>
+            <input className="inp level-input" inputMode="numeric" maxLength={3} value={v.level || ""} onChange={(e) => set({ level: e.target.value })} placeholder="Ex : 90" />
+          </label>
+          <label className="field">
+            <span className="field-label">Niveau d'objet (ilvl, facultatif)</span>
+            <input className="inp ilvl-inp" type="number" min="0" max="2000" value={v.ilvl || ""} onChange={(e) => set({ ilvl: e.target.value })} placeholder="Ex : 680" />
+          </label>
+        </div>
         {err && <div className="form-err">{err}</div>}
         <div className="modal-actions">
           {onCancel && <button type="button" className="oi-btn" onClick={onCancel}>Annuler</button>}
@@ -1150,7 +1158,7 @@ function ManualPlayers({ event, actions }) {
   const [err, setErr] = useState("");
   const list = event.signups.filter((s) => s.manual);
   if (list.length === 0) return null;
-  const edit = (s) => setForm({ id: s.id, name: s.pseudo, realm: s.realm, faction: s.faction, cls: s.cls, spec: s.spec, status: s.status, comment: s.comment || "", ilvl: s.ilvl ? String(s.ilvl) : "" });
+  const edit = (s) => setForm({ id: s.id, name: s.pseudo, realm: s.realm, faction: s.faction, cls: s.cls, spec: s.spec, status: s.status, comment: s.comment || "", ilvl: s.ilvl ? String(s.ilvl) : "", level: s.level ? String(s.level) : "" });
   return (
     <div className="manual-box">
       <div className="manual-head">

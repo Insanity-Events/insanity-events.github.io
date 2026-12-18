@@ -47,7 +47,7 @@ function PublicSignup({ token, api, style, className }) {
     save: (v, id) => call("inscrireParLien", {
       inscriptionId: id, cle: id ? lienCle(id) : undefined, statut: v.status, commentaire: v.comment,
       ilvl: v.ilvl === "" || v.ilvl == null ? "" : Number(v.ilvl),
-      joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role }
+      joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role, level: v.level || "" }
     }),
     remove: async (id) => {
       await call("desinscrireParLien", { inscriptionId: id, cle: lienCle(id) });

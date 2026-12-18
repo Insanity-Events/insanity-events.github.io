@@ -244,7 +244,7 @@ function App() {
     reset: (evenementId) => act("reinitialiserGroupes", { evenementId }).catch((e) => setLoadErr(e.message)),
     saveManual: (evenementId, v) => act("ajouterJoueurManuel", { evenementId, inscriptionId: v.id, statut: v.status, commentaire: v.comment,
       ilvl: v.ilvl === "" || v.ilvl == null ? "" : Number(v.ilvl),
-      joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role } }),
+      joueur: { name: v.name, realm: v.realm, faction: v.faction, cls: v.cls, spec: v.spec, role: v.role, level: v.level || "" } }),
     removeManual: (inscriptionId) => act("modifierInscription", { inscriptionId, retirer: true }),
     point: (evenementId, payload) => act("pointer", { evenementId, ...payload }),
     genLink: (evenementId, desactiver) => act("genererLien", { evenementId, desactiver: !!desactiver }),
