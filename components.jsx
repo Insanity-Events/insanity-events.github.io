@@ -920,6 +920,82 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
     </div>);
 }
 
+// ---- Organisateurs d'un événement : principal + co-organisateurs ----
+function OrgaButton({ event, me, actions }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="oi-btn orga-btn" onClick={() => setOpen(true)}>Organisateurs…</button>
+      {open && <OrgaModal event={event} me={me} actions={actions} onClose={() => setOpen(false)} />}
+    </>);
+}
+
+function OrgaModal({ event, me, actions, onClose }) {
+  const membres = window.MEMBRES || [];
+  const nom = (id) => (membres.find((m) => m.id === id) || {}).nom || "?";
+  const [principal, setPrincipal] = useState(event.organizerId || "");
+  const [co, setCo] = useState(event.coOrgaIds || []);
+  const [ajout, setAjout] = useState("");
+  const [rester, setRester] = useState(true);
+  const [err, setErr] = useState("");
+  const moiPrincipal = me && event.organizerId === me.id;
+  const transfert = moiPrincipal && principal && principal !== me.id;
+  const dispo = membres.filter((m) => m.id !== principal && co.indexOf(m.id) < 0);
+  function changerPrincipal(id) {
+    // l'ancien principal (s'il n'est pas moi) reste co-organisateur, le nouveau quitte la liste
+    setCo((l) => l.filter((x) => x !== id));
+    setPrincipal(id);
+  }
+  async function save() {
+    setErr("");
+    let liste = co.filter((x) => x !== principal);
+    if (transfert && rester && liste.indexOf(me.id) < 0) liste = [...liste, me.id];
+    try {await actions.orgas(event.id, principal, liste);onClose();} catch (ex) {setErr(ex.message);}
+  }
+  return (
+    <window.Modal title={"Organisateurs — " + event.title} onClose={onClose}>
+      <div className="orga-form">
+        <p className="admin-help">Les co-organisateurs peuvent tout gérer sur cet événement (modifier, placer les groupes, pointer, ajouter des joueurs…). Seul l'organisateur principal, les modérateurs et l'administrateur choisissent les organisateurs.</p>
+        <label className="field">
+          <span className="field-label">Organisateur principal</span>
+          <select className="inp orga-principal" value={principal} onChange={(e) => changerPrincipal(e.target.value)}>
+            {!principal && <option value="">— Choisir —</option>}
+            {membres.map((m) => <option key={m.id} value={m.id}>{m.nom}{me && m.id === me.id ? " (moi)" : ""}</option>)}
+          </select>
+        </label>
+        {transfert &&
+        <label className="check-line">
+            <input type="checkbox" checked={rester} onChange={(e) => setRester(e.target.checked)} />
+            <span>Je reste co-organisateur (sinon je ne pourrai plus gérer cet événement)</span>
+          </label>
+        }
+        <div className="field">
+          <span className="field-label">Co-organisateurs</span>
+          <div className="orga-chips">
+            {co.filter((x) => x !== principal).length === 0 && <span className="muted-note">Aucun pour l'instant.</span>}
+            {co.filter((x) => x !== principal).map((id) =>
+            <span key={id} className="orga-chip">{nom(id)}
+                <button type="button" title={"Retirer " + nom(id)} onClick={() => setCo((l) => l.filter((x) => x !== id))}>×</button>
+              </span>
+            )}
+          </div>
+          <div className="orga-add">
+            <select className="inp orga-ajout" value={ajout} onChange={(e) => setAjout(e.target.value)}>
+              <option value="">— Choisir un membre —</option>
+              {dispo.map((m) => <option key={m.id} value={m.id}>{m.nom}</option>)}
+            </select>
+            <button type="button" className="oi-btn" disabled={!ajout} onClick={() => {setCo((l) => [...l, ajout]);setAjout("");}}>Ajouter</button>
+          </div>
+        </div>
+        {err && <div className="form-err">{err}</div>}
+        <div className="modal-actions">
+          <button type="button" className="oi-btn" onClick={onClose}>Annuler</button>
+          <button type="button" className="btn-primary" disabled={actions.busy || !principal} onClick={save}>Enregistrer</button>
+        </div>
+      </div>
+    </window.Modal>);
+}
+
 // ---- Joueurs sans compte, ajoutés à la main par l'organisateur ----
 function emptyManual(event) {
   return { name: "", realm: "", faction: event.faction || "Alliance", cls: "", spec: "", status: "confirmed", comment: "", ilvl: "", level: "" };
@@ -1446,7 +1522,7 @@ function ListingRow({ event, onOpen }) {
 Object.assign(window, {
   GlobalBanner, fmtGlobal, ArticleView, EventListing, ModeSwitch,
   fmtHours, eventGroups, covers, lastDay, JournalButton, ActivityFeed, EndedNotice,
-  ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
+  OrgaButton, ManualPlayers, ManualAddButton, ManualPlayerForm, LinkButton, PointagePanel,
   CalendarView, EventRow, RosterView, PointsFiche, multiJours, fmtPeriode, RoleIcon, SignupForm, TypeTag, RoleChip, ClassDot, CapBar,
   rosterCounts, invLine, fmtLong, fmtShort, parseISO, MONTHS_FR, todayISO
 });

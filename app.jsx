@@ -135,6 +135,7 @@ function App() {
     setMe(data.me || null);
     if (getSimu() && !(data.me && data.me.simulation)) setSimuStore("");
     setComptes(data.comptes || []);
+    window.MEMBRES = data.membres || [];
     setSignalements(data.signalements || []);
     setCodeInvitation(data.codeInvitation || "");
     if (data.catalogue) window.applyCatalogue(data.catalogue);
@@ -249,6 +250,7 @@ function App() {
     point: (evenementId, payload) => act("pointer", { evenementId, ...payload }),
     genLink: (evenementId, desactiver) => act("genererLien", { evenementId, desactiver: !!desactiver }),
     status: (inscriptionId, statut) => act("modifierInscription", { inscriptionId, statut }).catch((e) => setLoadErr(e.message)),
+    orgas: (evenementId, organisateur, coOrgas) => act("definirOrganisateurs", { evenementId, organisateur, coOrgas }),
     leader: (s, groupe) => act("definirLeader", { inscriptionId: s.id, leader: !s.leader, autres: groupe.filter((m) => m.id !== s.id).map((m) => m.id) }).catch((e) => setLoadErr(e.message)),
   };
   const resetCode = (compteId) => act("reinitialiserMotDePasse", { compteId });
@@ -421,7 +423,11 @@ function EventDetail({ event, me, busy, onAuth, onSubmit, onWithdraw, groupActio
         <div className="dh-top">
           <window.TypeTag type={event.type} />
           <span className="dh-date">{window.fmtLong(event.date, window.multiJours(event))} · {window.fmtHours(event)}</span>
-          {event.organizer && <span className="dh-org">organisé par <strong>{event.organizer}</strong></span>}
+          {(event.organizer || event.canOrga) && <span className="dh-org">
+            {event.organizer ? <>organisé par <strong>{event.organizer}</strong></> : "sans organisateur"}
+            {(event.coOrganizers || []).length > 0 && <> avec <strong>{event.coOrganizers.join(", ")}</strong></>}
+            {event.canOrga && groupActions && <window.OrgaButton event={event} me={me} actions={groupActions} />}
+          </span>}
         </div>
         <h1 className="dh-title" style={{ fontFamily: "\"Hanken Grotesk\"" }}>{event.title}{event.cancelled && <span className="cancel-badge big">Annulé</span>}</h1>
         <div className="dh-meta">

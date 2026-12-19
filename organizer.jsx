@@ -290,7 +290,7 @@ function OrganizerPanel({ events, busy, onCreate, onUpdate, onDelete, onOpen, on
                     ev.zone && ev.zone !== ev.title ? ev.zone : null,
                     ev.difficulty && !ev.title.includes(ev.difficulty) ? ev.difficulty : null,
                     ev.faction ? ev.faction + " uniquement" : null,
-                    ev.organizer ? "par " + ev.organizer : null,
+                    ev.organizer ? "par " + ev.organizer + ((ev.coOrganizers || []).length ? " et " + ev.coOrganizers.join(", ") : "") : null,
                     ev.ilvl > 0 ? "iLvl " + ev.ilvl : null].
                     filter(Boolean).join(" · ")}
                   </div>
