@@ -136,6 +136,7 @@ function LinkSignupPanel({ event, busy, actions }) {
                   <div className="ms-line ms-sub">
                     <span style={{ color: st ? st.color : undefined }}>{st ? st.label : s.status}</span>
                     {s.bench && <span className="ms-bench">remplaçant n° {benchRank(s)}</span>}
+                    {s.resa && <span className="ms-resa">🔒 place réservée · groupe {s.group}</span>}
                     {s.comment && <span className="ms-comment">« {s.comment} »</span>}
                   </div>
                 </div>

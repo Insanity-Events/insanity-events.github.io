@@ -307,11 +307,29 @@ function sideCount(event, faction) {
 function sideBench(event, faction) {
   return event.signups.filter((s) => s.bench && (!faction || s.faction === faction));
 }
-// Places réservées par l'organisateur, sous forme de « membres » d'un groupe
+// Places réservées encore vides, sous forme de « membres » d'un groupe (celles qui sont prises affichent leur joueur)
 function resasDe(event, faction) {
-  return (event.reservations || []).filter((x) => faction === undefined || !faction || x.faction === faction).
-  map((x) => ({ id: x.id, reserve: true, role: x.role, group: x.group, faction: x.faction, note: x.note, status: "confirmed", pinned: true }));
+  return (event.reservations || []).filter((x) => !x.signupId && (!faction || x.faction === faction)).
+  map((x) => ({ ...x, reserve: true, status: "confirmed", pinned: true }));
 }
+// Règle d'un camp JcJ (places réservées vides comprises) ; extra = joueurs en plus à prévoir
+function regleCote(event, faction, extra) {
+  const r = window.pvpRule(event, sideCount(event, faction).length + sideBench(event, faction).length + resasDe(event, faction).length + (extra || 0));
+  if (!r.unlimited) return r;
+  const n = Math.max(r.groups, ...(event.reservations || []).filter((x) => !faction || x.faction === faction).map((x) => x.group || 0));
+  return { ...r, groups: n, heals: n };
+}
+// Conditions d'une place réservée, en clair. campImpose : la faction est celle du camp, inutile de la répéter.
+function condsResa(x, campImpose) {
+  const c = x.conds || {}, out = [];
+  if (x.faction && !campImpose) out.push(x.faction);
+  if (c.levelMin && c.levelMax) out.push(c.levelMin === c.levelMax ? "Niv. " + c.levelMin : "Niv. " + c.levelMin + " à " + c.levelMax);else
+  if (c.levelMin) out.push("Niv. " + c.levelMin + " min.");else
+  if (c.levelMax) out.push("Niv. " + c.levelMax + " max.");
+  [c.races, c.classes, c.realms].forEach((l) => {if (l && l.length) out.push(l.join(" ou "));});
+  return out;
+}
+const campImpose = (event) => event.type === "pvp" && window.pvpRule(event).mode !== "arene";
 const sansResas = (l) => l.filter((m) => !m.reserve);
 function pvpSides(event) {
   const mode = window.pvpRule(event).mode;
@@ -324,7 +342,7 @@ function FactionChips({ event }) {
   return (
     <>
       {pvpSides(event).map((f) => {
-        const r = window.pvpRule(event, sideCount(event, f).length + sideBench(event, f).length);
+        const r = regleCote(event, f);
         const col = f ? FACTION_COLORS[f] : "#C19BFF";
         return (
           <span key={f || "all"} className="role-chip" style={{ color: col, borderColor: col + "44" }}>
@@ -383,12 +401,15 @@ function buildDungeonGroups(list) {
   return groups;
 }
 
+// Joueurs placés à la main ou places attribuées par l'organisateur (hors attribution automatique)
+const aPlacementManuel = (event) => event.signups.some((s) => s.group > 0 && !s.resa) || (event.reservations || []).some((x) => x.assigned);
+
 // Sélecteur de groupe (mode « Modifier les groupes »)
 function GroupPicker({ s, max, allowNew, onMove }) {
   const opts = Array.from({ length: max + (allowNew ? 1 : 0) }, (_, i) => i + 1);
   return (
-    <select className="group-pick" value={s.group || 0} onChange={(e) => onMove(s.id, Number(e.target.value) || "")} title="Déplacer vers un autre groupe">
-      <option value={0}>Auto</option>
+    <select className="group-pick" value={s.resa ? 0 : s.group || 0} onChange={(e) => onMove(s.id, Number(e.target.value) || "")} title="Déplacer vers un autre groupe">
+      <option value={0}>{s.resa ? "Réservé" : "Auto"}</option>
       {opts.map((n) => <option key={n} value={n}>{n > max ? "Nouveau groupe" : "Groupe " + n}</option>)}
     </select>);
 }
@@ -409,7 +430,8 @@ function GroupMember({ s, edit, max, allowNew, onMove, onStatus, showFaction, ra
     <div className={"gm-row" + (s.pinned ? " pinned" : "")}>
       {showFaction && <span className="gm-faction" style={{ color: FACTION_COLORS[s.faction] || "var(--muted)" }} title={s.faction}>{s.faction === "Horde" ? "H" : s.faction === "Alliance" ? "A" : "·"}</span>}
       <RosterMember s={s} dim={s.status !== "confirmed" || s.bench} rank={rank} />
-      {s.pinned && withPicker && <span className="gm-pin" title="Placé à la main par l'organisateur">📌</span>}
+      {s.resa && <ResaMark s={s} edit={edit} resa={resa} />}
+      {s.pinned && !s.resa && withPicker && <span className="gm-pin" title="Placé à la main par l'organisateur">📌</span>}
       {(withPicker || withLeader || edit && onStatus) &&
       <div className="gm-tools">
           {withLeader &&
@@ -457,7 +479,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus, onLeader, resa }) {
   const list = sideCount(event, faction);
   const benchList = sideBench(event, faction);
   const resas = resasDe(event, faction);
-  const r = window.pvpRule(event, list.length + benchList.length);
+  const r = regleCote(event, faction);
   const { groups, reserve } = buildGroups(list.concat(resas), r);
   const col = faction ? FACTION_COLORS[faction] : "#C19BFF";
   const groupWord = r.mode === "arene" ? "Équipe" : "Groupe";
@@ -477,7 +499,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus, onLeader, resa }) {
           return (
             <div key={i} className={"pvp-group" + (over ? " over" : "")}>
               <div className="pvp-group-title">{groupWord} {i + 1}{over ? " · " + g.members.length + "/" + r.groupSize + " (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} onLeader={onLeader ? (x) => onLeader(x, g.members) : null} resa={resa ? { ...resa, candidats: list.filter((x) => !(x.group > 0)) } : null} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} onLeader={onLeader ? (x) => onLeader(x, g.members) : null} resa={resa ? { ...resa, candidats: list.concat(benchList).filter((x) => !(x.group > 0)) } : null} />)}
               {!heal && free > 0 && <div className="pvp-slot heal">✚ soigneur</div>}
               {Array.from({ length: Math.max(0, free - (heal ? 0 : 1)) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
             </div>);
@@ -504,7 +526,7 @@ function PvpRoster({ event, canManage, groupActions }) {
     <div className="roster">
       <div className="pvp-rule">{rule}</div>
       {canManage && groupActions &&
-      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={event.signups.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
+      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={aPlacementManuel(event)} onReset={() => groupActions.reset(event.id)}>
         <ManualAddButton event={event} actions={groupActions} />
         <LinkButton event={event} actions={groupActions} />
         {edit && <ReserveButton event={event} actions={groupActions} />}
@@ -536,7 +558,7 @@ function invBlocksPvp(event) {
   pvpSides(event).forEach((f) => {
     const list = sideCount(event, f);
     const resas = resasDe(event, f);
-    const r = window.pvpRule(event, list.length + sideBench(event, f).length);
+    const r = regleCote(event, f);
     const { groups, reserve } = buildGroups(list.concat(resas), r);
     const mot = r.mode === "arene" ? "Équipe " : "Groupe ";
     groups.forEach((g, i) => groupes.push({ title: mot + (i + 1), list: sansResas(g.members) }));
@@ -630,7 +652,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
     <div className="roster">
       <div className="pvp-rule">Groupes de 5 : 1 tank, 1 soigneur, 3 DPS · factions mélangées · un groupe est ajouté automatiquement quand le précédent est plein</div>
       {canManage && groupActions &&
-      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={list.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
+      <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={aPlacementManuel(event)} onReset={() => groupActions.reset(event.id)}>
         <ManualAddButton event={event} actions={groupActions} />
         <LinkButton event={event} actions={groupActions} />
         {edit && <ReserveButton event={event} actions={groupActions} />}
@@ -769,6 +791,7 @@ function SignupForm({ event, me, busy, onAuth, onSubmit, onWithdraw, closed }) {
                   <div className="ms-line ms-sub">
                     <span style={{ color: st ? st.color : undefined }}>{st ? st.label : s.status}</span>
                     {s.bench && <span className="ms-bench">remplaçant n° {benchRank(s)}</span>}
+                    {s.resa && <span className="ms-resa">🔒 place réservée · groupe {s.group}</span>}
                     {s.comment && <span className="ms-comment">« {s.comment} »</span>}
                   </div>
                 </div>
@@ -919,16 +942,21 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
   }
   if (mode === "arene") faction = null;
   const others = sideCount(event, faction).filter((s) => !mySignup || s.id !== mySignup.id);
-  const r = window.pvpRule(event, others.length + sideBench(event, faction).length + 1);
+  const r = regleCote(event, faction, 1);
+  const vides = resasDe(event, faction);
   const heals = others.filter((s) => s.role === "heal").length;
-  const full = !r.unlimited && others.length >= r.perSide;
-  const healsFull = heals >= r.heals;
+  const complet = !r.unlimited && others.length + vides.length >= r.perSide;
+  const resaRole = vides.some((x) => x.role === role);
+  const full = complet && !resaRole;
+  const healsFull = heals + vides.filter((x) => x.role === "heal").length >= r.heals;
+  const resteResa = resaRole && (complet || role === "heal" && healsFull);
   if (mySignup && mySignup.bench) return null;
   return (
     <div className={"pvp-info" + (full || role === "heal" && healsFull ? " warn" : "")}>
       <strong style={{ color: faction ? FACTION_COLORS[faction] : "#C19BFF" }}>{faction || "Arène"}</strong> : {others.length}{r.unlimited ? "" : "/" + r.perSide} joueurs{mode === "arene" ? " · " + r.groups + " équipe" + (r.groups > 1 ? "s" : "") : ""} · soigneurs {heals}/{r.heals}
       {full && <div>Ce camp est complet : tu seras inscrit comme remplaçant.</div>}
-      {!full && role === "heal" && healsFull && <div>Toutes les places de soigneur sont prises : tu seras remplaçant, ou choisis une spé DPS.</div>}
+      {resteResa && <div>Il ne reste que des places réservées pour ce rôle. Si ton personnage remplit les conditions, la place est pour lui ; sinon tu seras inscrit comme remplaçant.</div>}
+      {!full && !resteResa && role === "heal" && healsFull && <div>Toutes les places de soigneur sont prises : tu seras remplaçant, ou choisis une spé DPS.</div>}
     </div>);
 }
 
@@ -937,28 +965,45 @@ function ReservedSlot({ s, edit, resa }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const r = window.ROLES[s.role] || {};
-  const candidats = resa ? (resa.candidats || []).filter((x) => !s.faction || x.faction === s.faction) : [];
+  const impose = resa ? campImpose(resa.event) : false;
+  const conds = condsResa(s, impose);
+  const candidats = resa ? (resa.candidats || []).filter((x) => !impose || x.faction === s.faction) : [];
   async function run(f) {setBusy(true);try {await f();} finally {setBusy(false);}}
   return (
     <div className="gm-row resa-row">
-      <div className="resa-slot" title={"Place réservée par l'organisateur" + (s.note ? " — " + s.note : "")}>
-        <span className="resa-lock" aria-hidden="true">🔒</span>
-        <span className="resa-role" style={{ color: r.color }}>{r.glyph} {r.label}</span>
-        <span className="resa-label">{s.note ? <strong>{s.note}</strong> : "Place réservée"}</span>
+      <div className="resa-slot" title={"Place réservée" + (s.note ? " : " + s.note : "") + (conds.length ? "\nConditions : " + conds.join(", ") : "\nAttribuée par l'organisateur")}>
+        <div className="resa-main">
+          <span className="resa-lock" aria-hidden="true">🔒</span>
+          <span className="resa-role" style={{ color: r.color }}>{r.glyph} {r.label}</span>
+          <span className="resa-label">{s.note ? <strong>{s.note}</strong> : "Place réservée"}</span>
+        </div>
+        {conds.length > 0 && <div className="resa-conds">{conds.map((c) => <span key={c}>{c}</span>)}</div>}
       </div>
       {edit && resa &&
       <div className="gm-tools">
-          <select className="group-pick resa-give" value="" disabled={busy || !candidats.length} title="Donner cette place à un joueur inscrit"
+          <select className="group-pick resa-give" value="" disabled={busy || !candidats.length} title="Donner cette place à un joueur inscrit, même s'il ne remplit pas les conditions"
         onChange={(e) => {const id = e.target.value;if (id) run(() => resa.actions.liberer(resa.event.id, s.id, id));}}>
             <option value="">{candidats.length ? "Attribuer à…" : "Aucun joueur à placer"}</option>
-            {candidats.map((x) => <option key={x.id} value={x.id}>{x.pseudo}</option>)}
+            {candidats.map((x) => <option key={x.id} value={x.id}>{x.pseudo}{x.bench ? " (remplaçant)" : ""}</option>)}
           </select>
-          <button type="button" className="oi-btn resa-edit" disabled={busy} onClick={() => setOpen(true)} title="Modifier la place réservée">Modifier</button>
-          <button type="button" className="oi-btn danger resa-free" disabled={busy} onClick={() => run(() => resa.actions.liberer(resa.event.id, s.id))} title="Libérer la place">Libérer</button>
+          <button type="button" className="oi-btn resa-edit" disabled={busy} onClick={() => setOpen(true)} title="Modifier la place réservée et ses conditions">Modifier</button>
+          <button type="button" className="oi-btn danger resa-free" disabled={busy} onClick={() => run(() => resa.actions.liberer(resa.event.id, s.id))} title="Supprimer la réservation">Libérer</button>
         </div>
       }
       {open && <ReserveModal event={resa.event} actions={resa.actions} resa={s} onClose={() => setOpen(false)} />}
     </div>);
+}
+
+// Cadenas à côté d'un joueur qui occupe une place réservée ; cliquable en mode « Modifier les groupes »
+function ResaMark({ s, edit, resa }) {
+  const [open, setOpen] = useState(false);
+  const x = resa ? (resa.event.reservations || []).find((y) => y.id === s.resa) : null;
+  if (!edit || !x) return <span className="resa-mark" title="Occupe une place réservée">🔒</span>;
+  return (
+    <>
+      <button type="button" className="resa-mark btn" onClick={() => setOpen(true)} title={"Place réservée" + (x.assigned ? " attribuée par l'organisateur" : " : remplit les conditions") + " — modifier"} aria-label="Modifier la place réservée">🔒</button>
+      {open && <ReserveModal event={resa.event} actions={resa.actions} resa={x} joueur={s} onClose={() => setOpen(false)} />}
+    </>);
 }
 
 function ReserveButton({ event, actions }) {
@@ -970,18 +1015,57 @@ function ReserveButton({ event, actions }) {
     </>);
 }
 
-function ReserveModal({ event, actions, resa, onClose }) {
+// Une condition : case à cocher, puis son réglage
+function Condition({ nom, cle, on, setOn, children }) {
+  return (
+    <div className={"cond cond-" + cle + (on ? " on" : "")}>
+      <label className="cond-head"><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /><span>{nom}</span></label>
+      {on && <div className="cond-body">{children}</div>}
+    </div>);
+}
+function CondChoix({ options, value, onChange, couleur }) {
+  return (
+    <div className="cond-choix">
+      {options.map((o) =>
+      <button key={o} type="button" className={"cond-opt" + (value.includes(o) ? " on" : "")} aria-pressed={value.includes(o)} style={couleur ? { color: couleur(o) } : undefined}
+      onClick={() => onChange(value.includes(o) ? value.filter((x) => x !== o) : [...value, o])}>{o}</button>)}
+    </div>);
+}
+function CondRoyaumes({ value, onChange, saisie, setSaisie }) {
+  const [autre, setAutre] = useState(false);
+  const ajouter = (r) => {const n = r.trim();if (n && !value.includes(n)) onChange([...value, n]);};
+  return (
+    <>
+      {value.length > 0 && <div className="orga-chips">{value.map((r) => <span key={r} className="orga-chip">{r}<button type="button" title={"Retirer " + r} onClick={() => onChange(value.filter((x) => x !== r))}>×</button></span>)}</div>}
+      <select className="inp cond-royaume" value={autre ? "__autre" : ""} onChange={(e) => {
+        const v = e.target.value;
+        if (v === "__autre") setAutre(true);else {setAutre(false);setSaisie("");ajouter(v);}
+      }}>
+        <option value="">— Ajouter un serveur —</option>
+        {window.REALMS_FR.filter((r) => !value.includes(r)).map((r) => <option key={r} value={r}>{r}</option>)}
+        <option value="__autre">Autre royaume…</option>
+      </select>
+      {autre && <div className="orga-add">
+          <input className="inp cond-royaume-autre" value={saisie} maxLength={40} placeholder="Nom du royaume" onChange={(e) => setSaisie(e.target.value)} />
+          <button type="button" className="oi-btn" disabled={!saisie.trim()} onClick={() => {ajouter(saisie);setSaisie("");setAutre(false);}}>Ajouter</button>
+        </div>}
+    </>);
+}
+
+function ReserveModal({ event, actions, resa, joueur, onClose }) {
   const pvp = event.type === "pvp";
   const r = pvp ? window.pvpRule(event) : null;
   const sides = pvp ? pvpSides(event) : [];
   const avecFaction = pvp && r.mode !== "arene" && r.mode !== "solo";
-  const [faction, setFaction] = useState(resa ? resa.faction || "Alliance" : sides[0] || "Alliance");
+  const impose = campImpose(event);
+  const c0 = resa && resa.conds || {};
+  const [faction, setFaction] = useState(resa ? resa.faction || "Alliance" : event.faction || sides[0] || "Alliance");
   // nombre de groupes proposés : ceux qui existent + 1 nouveau (donjon, JcJ illimité)
   let nb;
   if (pvp) {
     const f = r.mode === "arene" ? null : r.mode === "solo" ? event.faction || "Alliance" : faction;
     const list = sideCount(event, f).concat(resasDe(event, f));
-    const rr = window.pvpRule(event, list.length + sideBench(event, f).length);
+    const rr = regleCote(event, f);
     nb = buildGroups(list, rr).groups.length + (rr.unlimited ? 1 : 0);
   } else {
     nb = buildDungeonGroups(event.signups.filter((s) => s.status === "confirmed").concat(resasDe(event))).length + 1;
@@ -990,23 +1074,51 @@ function ReserveModal({ event, actions, resa, onClose }) {
   const [groupe, setGroupe] = useState(resa ? resa.group : 1);
   const [role, setRole] = useState(resa ? resa.role : "dps");
   const [note, setNote] = useState(resa ? resa.note || "" : "");
+  const [cFaction, setCFaction] = useState(!impose && !!(resa && resa.faction));
+  const [cNiveau, setCNiveau] = useState(!!(c0.levelMin || c0.levelMax));
+  const [cRace, setCRace] = useState(!!(c0.races || []).length);
+  const [cClasse, setCClasse] = useState(!!(c0.classes || []).length);
+  const [cRoyaume, setCRoyaume] = useState(!!(c0.realms || []).length);
+  const [min, setMin] = useState(c0.levelMin ? String(c0.levelMin) : "");
+  const [max, setMax] = useState(c0.levelMax ? String(c0.levelMax) : "");
+  const [races, setRaces] = useState(c0.races || []);
+  const [classes, setClasses] = useState(c0.classes || []);
+  const [royaumes, setRoyaumes] = useState(c0.realms || []);
+  const [saisie, setSaisie] = useState("");
   const [err, setErr] = useState("");
+  // races et classes proposées selon la faction et le rôle de la place
+  const fRace = impose ? r.mode === "solo" ? event.faction || "Alliance" : faction : cFaction ? faction : "";
+  const optRaces = [...(fRace ? window.RACES[fRace] || [] : [...window.RACES.Alliance, ...window.RACES.Horde]), ...window.RACES.Neutre];
+  const optClasses = Object.keys(window.CLASSES).filter((k) => window.CLASSES[k].specs.some((sp) => sp.role === role));
   async function save() {
     setErr("");
+    const niv = (v) => {const t = v.trim();return !t || /^\d{1,3}$/.test(t) && +t >= 1 && +t <= 100;};
+    if (cNiveau && !min.trim() && !max.trim()) return setErr("Indique un niveau minimum ou maximum, ou décoche « Niveau ».");
+    if (cNiveau && !(niv(min) && niv(max))) return setErr("Le niveau doit être un nombre entier entre 1 et 100.");
+    if (cNiveau && min.trim() && max.trim() && +min > +max) return setErr("Le niveau minimum dépasse le niveau maximum.");
+    const rs = races.filter((x) => optRaces.includes(x)), cs = classes.filter((x) => optClasses.includes(x));
+    const ry = saisie.trim() && !royaumes.includes(saisie.trim()) ? [...royaumes, saisie.trim()] : royaumes;
+    if (cRace && !rs.length) return setErr("Choisis au moins une race, ou décoche « Race ».");
+    if (cClasse && !cs.length) return setErr("Choisis au moins une classe, ou décoche « Classe ».");
+    if (cRoyaume && !ry.length) return setErr("Choisis au moins un serveur, ou décoche « Serveur ».");
     try {
-      await actions.reserver(event.id, { reservationId: resa ? resa.id : "", groupe, role, faction: avecFaction ? faction : "", note });
+      const d = await actions.reserver(event.id, { reservationId: resa ? resa.id : "", groupe, role, faction: avecFaction || !impose && cFaction ? faction : "", note,
+        conds: { levelMin: cNiveau ? min.trim() : "", levelMax: cNiveau ? max.trim() : "", races: cRace ? rs : [], classes: cClasse ? cs : [], realms: cRoyaume ? ry : [] } });
+      const ev = (d && d.events || []).find((x) => x.id === event.id);
+      if (ev && (ev.reservations || []).some((x) => !x.conds)) return setErr("Place réservée, mais sans ses conditions : le serveur n'est pas encore à jour (Code.gs à remplacer sur le NAS).");
       onClose();
     } catch (ex) {setErr(ex.message);}
   }
+  const segFaction = <div className="seg">{["Alliance", "Horde"].map((f) => <button key={f} type="button" className={"seg-btn" + (faction === f ? " on" : "")} onClick={() => setFaction(f)}>{f}</button>)}</div>;
   return (
     <window.Modal title={(resa ? "Modifier la place réservée" : "Réserver une place") + " — " + event.title} onClose={onClose}>
       <div className="orga-form reserve-form">
-        <p className="admin-help">La place est gardée dans le groupe choisi : le placement automatique ne la donne à personne. Elle ne compte pas dans le nombre d'inscrits. Quand le joueur est inscrit, utilise « Attribuer à… » pour lui donner la place.</p>
-        {avecFaction &&
-        <div className="field"><span className="field-label">Faction</span>
-            <div className="seg">{["Alliance", "Horde"].map((f) => <button key={f} type="button" className={"seg-btn" + (faction === f ? " on" : "")} onClick={() => setFaction(f)}>{f}</button>)}</div>
+        {joueur &&
+        <div className="resa-occupant">Place occupée par <strong>{joueur.pseudo}</strong>{resa.assigned ? ", choisi par l'organisateur." : ", qui remplit les conditions."}
+            {resa.assigned && <button type="button" className="oi-btn" disabled={actions.busy} onClick={() => {actions.move(joueur.id, "");onClose();}}>Retirer l'attribution</button>}
           </div>
         }
+        {avecFaction && <div className="field"><span className="field-label">Faction</span>{segFaction}</div>}
         <div className="field-row">
           <label className="field"><span className="field-label">{pvp && r.mode === "arene" ? "Équipe" : "Groupe"}</span>
             <select className="inp resa-groupe" value={groupe} onChange={(e) => setGroupe(Number(e.target.value))}>
@@ -1017,11 +1129,29 @@ function ReserveModal({ event, actions, resa, onClose }) {
             <div className="seg">{roles.map((k) => <button key={k} type="button" className={"seg-btn resa-role-" + k + (role === k ? " on" : "")} onClick={() => setRole(k)}>{window.ROLES[k].glyph} {window.ROLES[k].label}</button>)}</div>
           </div>
         </div>
-        <label className="field"><span className="field-label">Pour qui ? (facultatif)</span>
+        <div className="field">
+          <span className="field-label">Conditions requises</span>
+          <p className="admin-help cond-aide">Coche celles que tu veux imposer. Le premier inscrit « Présent » qui a le bon rôle et remplit toutes les conditions cochées prend la place automatiquement. Sans condition, c'est toi qui l'attribues.</p>
+          <div className="conds">
+            {!impose && <Condition nom="Faction" cle="faction" on={cFaction} setOn={setCFaction}>{segFaction}</Condition>}
+            <Condition nom="Niveau" cle="niveau" on={cNiveau} setOn={setCNiveau}>
+              <div className="cond-niv">
+                <label>de <input className="inp level-input cond-min" inputMode="numeric" maxLength={3} value={min} placeholder="min" onChange={(e) => setMin(e.target.value)} /></label>
+                <label>à <input className="inp level-input cond-max" inputMode="numeric" maxLength={3} value={max} placeholder="max" onChange={(e) => setMax(e.target.value)} /></label>
+                <span className="muted-note">un seul des deux suffit</span>
+              </div>
+            </Condition>
+            <Condition nom="Race" cle="race" on={cRace} setOn={setCRace}><CondChoix options={optRaces} value={races} onChange={setRaces} /></Condition>
+            <Condition nom="Classe" cle="classe" on={cClasse} setOn={setCClasse}><CondChoix options={optClasses} value={classes} onChange={setClasses} couleur={(k) => window.CLASSES[k].color} /></Condition>
+            <Condition nom="Serveur" cle="royaume" on={cRoyaume} setOn={setCRoyaume}><CondRoyaumes value={royaumes} onChange={setRoyaumes} saisie={saisie} setSaisie={setSaisie} /></Condition>
+          </div>
+        </div>
+        <label className="field"><span className="field-label">Nom affiché sur la place (facultatif)</span>
           <input className="inp resa-note" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex : Arthas, un invité, le soigneur de Lina…" />
         </label>
         {err && <div className="form-err">{err}</div>}
         <div className="modal-actions">
+          {resa && <button type="button" className="oi-btn danger resa-suppr" disabled={actions.busy} onClick={() => {actions.liberer(event.id, resa.id);onClose();}}>Supprimer la réservation</button>}
           <button type="button" className="oi-btn" onClick={onClose}>Annuler</button>
           <button type="button" className="btn-primary" disabled={actions.busy} onClick={save}>{resa ? "Enregistrer" : "Réserver"}</button>
         </div>
@@ -1375,9 +1505,8 @@ function eventGroups(event) {
     const out = [];
     pvpSides(event).forEach((f) => {
       const list = sideCount(event, f);
-      const r = window.pvpRule(event, list.length + sideBench(event, f).length);
       const resas = resasDe(event, f);
-      buildGroups(list.concat(resas), window.pvpRule(event, list.length + sideBench(event, f).length)).groups.forEach((g) => out.push({ members: sansResas(g.members), faction: f }));
+      buildGroups(list.concat(resas), regleCote(event, f)).groups.forEach((g) => out.push({ members: sansResas(g.members), faction: f }));
     });
     return out;
   }
