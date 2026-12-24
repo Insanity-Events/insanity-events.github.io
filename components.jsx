@@ -371,7 +371,7 @@ function buildGroups(list, r) {
   const overflow = [];
   auto.filter((s) => s.role === "heal").forEach((h) => {
     const g = groups.find((x) => !hasHeal(x) && x.members.length < r.groupSize);
-    if (g) g.members.push(h);else overflow.push(h);
+    if (g) g.members.push(h);else reserve.push(h); // jamais 2 soigneurs dans un groupe
   });
   auto.filter((s) => s.role !== "heal").forEach((d) => {
     const g = groups.find((x) => x.members.length < r.groupSize - (hasHeal(x) ? 0 : 1));
@@ -946,10 +946,10 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
   const r = regleCote(event, faction, 1);
   const vides = resasDe(event, faction);
   const heals = others.filter((s) => s.role === "heal").length;
-  const complet = !r.unlimited && others.length + vides.length >= r.perSide;
-  const resaRole = vides.some((x) => !x.role || x.role === role);
-  const full = complet && !resaRole;
   const healsFull = heals + vides.filter((x) => x.role === "heal").length >= r.heals;
+  const complet = !r.unlimited && others.length + vides.length >= r.perSide;
+  const resaRole = vides.some((x) => x.role ? x.role === role : !(role === "heal" && healsFull));
+  const full = complet && !resaRole;
   const resteResa = resaRole && (complet || role === "heal" && healsFull);
   if (mySignup && mySignup.bench) return null;
   return (
@@ -968,7 +968,7 @@ function ReservedSlot({ s, edit, resa }) {
   const r = window.ROLES[s.role] || {};
   const impose = resa ? campImpose(resa.event) : false;
   const conds = condsResa(s, impose);
-  const candidats = resa ? (resa.candidats || []).filter((x) => !impose || x.faction === s.faction) : [];
+  const candidats = resa ? (resa.candidats || []).filter((x) => (!impose || x.faction === s.faction) && (!s.role || x.role === s.role)) : [];
   async function run(f) {setBusy(true);try {await f();} finally {setBusy(false);}}
   return (
     <div className="gm-row resa-row">
