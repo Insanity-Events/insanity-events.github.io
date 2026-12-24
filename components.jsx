@@ -354,6 +354,7 @@ function FactionChips({ event }) {
 
 // Ordre d'affichage dans un groupe : tank, soigneur, DPS
 const ROLE_ORDER = { tank: 0, heal: 1, dps: 2 };
+const rangRole = (m) => m.role in ROLE_ORDER ? ROLE_ORDER[m.role] : 3; // place réservée « tous rôles » en dernier
 const byStatus = (a, b) => (a.status === b.status ? 0 : a.status === "confirmed" ? -1 : 1);
 
 // Groupes JcJ : les placements manuels (s.group) d'abord, puis le placement automatique
@@ -367,11 +368,11 @@ function buildGroups(list, r) {
   list.filter(inRange).forEach((s) => groups[s.group - 1].members.push({ ...s, pinned: true }));
   const auto = list.filter((s) => !inRange(s)).sort(byStatus);
   const hasHeal = (g) => g.members.some((m) => m.role === "heal");
+  const overflow = [];
   auto.filter((s) => s.role === "heal").forEach((h) => {
     const g = groups.find((x) => !hasHeal(x) && x.members.length < r.groupSize);
-    if (g) g.members.push(h);else reserve.push(h);
+    if (g) g.members.push(h);else overflow.push(h);
   });
-  const overflow = [];
   auto.filter((s) => s.role !== "heal").forEach((d) => {
     const g = groups.find((x) => x.members.length < r.groupSize - (hasHeal(x) ? 0 : 1));
     if (g) g.members.push(d);else overflow.push(d);
@@ -380,7 +381,7 @@ function buildGroups(list, r) {
     const g = groups.find((x) => x.members.length < r.groupSize);
     if (g) g.members.push(d);else reserve.push(d);
   });
-  groups.forEach((g) => g.members.sort((x, y) => ROLE_ORDER[x.role] - ROLE_ORDER[y.role]));
+  groups.forEach((g) => g.members.sort((x, y) => rangRole(x) - rangRole(y)));
   return { groups, reserve };
 }
 
@@ -397,7 +398,7 @@ function buildDungeonGroups(list) {
     if (!g) {g = { members: [] };groups.push(g);}
     g.members.push(s);
   });
-  groups.forEach((g) => g.members.sort((x, y) => ROLE_ORDER[x.role] - ROLE_ORDER[y.role]));
+  groups.forEach((g) => g.members.sort((x, y) => rangRole(x) - rangRole(y)));
   return groups;
 }
 
@@ -946,7 +947,7 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
   const vides = resasDe(event, faction);
   const heals = others.filter((s) => s.role === "heal").length;
   const complet = !r.unlimited && others.length + vides.length >= r.perSide;
-  const resaRole = vides.some((x) => x.role === role);
+  const resaRole = vides.some((x) => !x.role || x.role === role);
   const full = complet && !resaRole;
   const healsFull = heals + vides.filter((x) => x.role === "heal").length >= r.heals;
   const resteResa = resaRole && (complet || role === "heal" && healsFull);
@@ -974,7 +975,7 @@ function ReservedSlot({ s, edit, resa }) {
       <div className="resa-slot" title={"Place réservée" + (s.note ? " : " + s.note : "") + (conds.length ? "\nConditions : " + conds.join(", ") : "\nAttribuée par l'organisateur")}>
         <div className="resa-main">
           <span className="resa-lock" aria-hidden="true">🔒</span>
-          <span className="resa-role" style={{ color: r.color }}>{r.glyph} {r.label}</span>
+          {s.role && <span className="resa-role" style={{ color: r.color }}>{r.glyph} {r.label}</span>}
           <span className="resa-label">{s.note ? <strong>{s.note}</strong> : "Place réservée"}</span>
         </div>
         {conds.length > 0 && <div className="resa-conds">{conds.map((c) => <span key={c}>{c}</span>)}</div>}
@@ -1070,9 +1071,9 @@ function ReserveModal({ event, actions, resa, joueur, onClose }) {
   } else {
     nb = buildDungeonGroups(event.signups.filter((s) => s.status === "confirmed").concat(resasDe(event))).length + 1;
   }
-  const roles = pvp ? ["heal", "dps"] : ["tank", "heal", "dps"];
+  const roles = pvp ? ["", "heal", "dps"] : ["", "tank", "heal", "dps"]; // "" = tous les rôles
   const [groupe, setGroupe] = useState(resa ? resa.group : 1);
-  const [role, setRole] = useState(resa ? resa.role : "dps");
+  const [role, setRole] = useState(resa ? resa.role : "");
   const [note, setNote] = useState(resa ? resa.note || "" : "");
   const [cFaction, setCFaction] = useState(!impose && !!(resa && resa.faction));
   const [cNiveau, setCNiveau] = useState(!!(c0.levelMin || c0.levelMax));
@@ -1089,7 +1090,7 @@ function ReserveModal({ event, actions, resa, joueur, onClose }) {
   // races et classes proposées selon la faction et le rôle de la place
   const fRace = impose ? r.mode === "solo" ? event.faction || "Alliance" : faction : cFaction ? faction : "";
   const optRaces = [...(fRace ? window.RACES[fRace] || [] : [...window.RACES.Alliance, ...window.RACES.Horde]), ...window.RACES.Neutre];
-  const optClasses = Object.keys(window.CLASSES).filter((k) => window.CLASSES[k].specs.some((sp) => sp.role === role));
+  const optClasses = Object.keys(window.CLASSES).filter((k) => window.CLASSES[k].specs.some((sp) => !role || sp.role === role));
   async function save() {
     setErr("");
     const niv = (v) => {const t = v.trim();return !t || /^\d{1,3}$/.test(t) && +t >= 1 && +t <= 100;};
@@ -1126,12 +1127,12 @@ function ReserveModal({ event, actions, resa, joueur, onClose }) {
             </select>
           </label>
           <div className="field"><span className="field-label">Rôle</span>
-            <div className="seg">{roles.map((k) => <button key={k} type="button" className={"seg-btn resa-role-" + k + (role === k ? " on" : "")} onClick={() => setRole(k)}>{window.ROLES[k].glyph} {window.ROLES[k].label}</button>)}</div>
+            <div className="seg">{roles.map((k) => <button key={k} type="button" className={"seg-btn resa-role-" + (k || "tous") + (role === k ? " on" : "")} onClick={() => setRole(k)}>{k ? window.ROLES[k].glyph + " " + window.ROLES[k].label : "Tous"}</button>)}</div>
           </div>
         </div>
         <div className="field">
           <span className="field-label">Conditions requises</span>
-          <p className="admin-help cond-aide">Coche celles que tu veux imposer. Le premier inscrit « Présent » qui a le bon rôle et remplit toutes les conditions cochées prend la place automatiquement. Sans condition, c'est toi qui l'attribues.</p>
+          <p className="admin-help cond-aide">Coche celles que tu veux imposer. Le premier inscrit « Présent » qui remplit toutes les conditions cochées (et le rôle, si tu en choisis un) prend la place automatiquement. Sans condition, c'est toi qui l'attribues.</p>
           <div className="conds">
             {!impose && <Condition nom="Faction" cle="faction" on={cFaction} setOn={setCFaction}>{segFaction}</Condition>}
             <Condition nom="Niveau" cle="niveau" on={cNiveau} setOn={setCNiveau}>
