@@ -307,6 +307,12 @@ function sideCount(event, faction) {
 function sideBench(event, faction) {
   return event.signups.filter((s) => s.bench && (!faction || s.faction === faction));
 }
+// Places réservées par l'organisateur, sous forme de « membres » d'un groupe
+function resasDe(event, faction) {
+  return (event.reservations || []).filter((x) => faction === undefined || !faction || x.faction === faction).
+  map((x) => ({ id: x.id, reserve: true, role: x.role, group: x.group, faction: x.faction, note: x.note, status: "confirmed", pinned: true }));
+}
+const sansResas = (l) => l.filter((m) => !m.reserve);
 function pvpSides(event) {
   const mode = window.pvpRule(event).mode;
   if (mode === "arene") return [null];
@@ -395,7 +401,8 @@ function StatusPicker({ s, onStatus }) {
     </select>);
 }
 
-function GroupMember({ s, edit, max, allowNew, onMove, onStatus, showFaction, rank, onLeader }) {
+function GroupMember({ s, edit, max, allowNew, onMove, onStatus, showFaction, rank, onLeader, resa }) {
+  if (s.reserve) return <ReservedSlot s={s} edit={edit} resa={resa} />;
   const withPicker = edit && onMove && max != null && s.status === "confirmed" && !s.bench;
   const withLeader = edit && onLeader && s.status === "confirmed" && !s.bench;
   return (
@@ -446,11 +453,12 @@ function GroupToolbar({ edit, setEdit, hasManual, onReset, busy, children, label
     </div>);
 }
 
-function PvpSide({ event, faction, edit, onMove, onStatus, onLeader }) {
+function PvpSide({ event, faction, edit, onMove, onStatus, onLeader, resa }) {
   const list = sideCount(event, faction);
   const benchList = sideBench(event, faction);
-  const r = window.pvpRule(event, list.length + benchList.length);
-  const { groups, reserve } = buildGroups(list, r);
+  const resas = resasDe(event, faction);
+  const r = window.pvpRule(event, list.length + benchList.length + resas.length);
+  const { groups, reserve } = buildGroups(list.concat(resas), r);
   const col = faction ? FACTION_COLORS[faction] : "#C19BFF";
   const groupWord = r.mode === "arene" ? "Équipe" : "Groupe";
   const healCount = list.filter((s) => s.role === "heal").length;
@@ -458,7 +466,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus, onLeader }) {
     <div className="pvp-side" style={{ borderColor: col + "55" }}>
       <div className="pvp-side-head" style={{ color: col }}>
         <span className="pvp-side-name">{faction || "Équipes (factions mélangées)"}</span>
-        <span className="pvp-side-count">{list.length}{r.unlimited ? "" : "/" + r.perSide}</span>
+        <span className="pvp-side-count">{list.length + resas.length}{r.unlimited ? "" : "/" + r.perSide}{resas.length > 0 && <span className="resa-count" title="dont places réservées"> · 🔒{resas.length}</span>}</span>
         <span className="pvp-side-heals" title="Soigneurs (1 par groupe)">✚ {healCount}/{r.heals}</span>
       </div>
       <div className={"pvp-groups" + (groups.length > 4 ? " many" : "")}>
@@ -469,7 +477,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus, onLeader }) {
           return (
             <div key={i} className={"pvp-group" + (over ? " over" : "")}>
               <div className="pvp-group-title">{groupWord} {i + 1}{over ? " · " + g.members.length + "/" + r.groupSize + " (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} onLeader={onLeader ? (x) => onLeader(x, g.members) : null} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit} max={groups.length} allowNew={r.unlimited} onMove={onMove} onStatus={onStatus} onLeader={onLeader ? (x) => onLeader(x, g.members) : null} resa={resa ? { ...resa, candidats: list.filter((x) => !(x.group > 0)) } : null} />)}
               {!heal && free > 0 && <div className="pvp-slot heal">✚ soigneur</div>}
               {Array.from({ length: Math.max(0, free - (heal ? 0 : 1)) }, (_, k) => <div key={k} className="pvp-slot">⚔ DPS</div>)}
             </div>);
@@ -499,9 +507,10 @@ function PvpRoster({ event, canManage, groupActions }) {
       <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={event.signups.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
         <ManualAddButton event={event} actions={groupActions} />
         <LinkButton event={event} actions={groupActions} />
+        {edit && <ReserveButton event={event} actions={groupActions} />}
       </GroupToolbar>}
       <div className={"pvp-sides" + (sides.length === 1 ? " single" : "")}>
-        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} onLeader={groupActions ? groupActions.leader : null} />)}
+        {sides.map((f) => <PvpSide key={f || "all"} event={event} faction={f} edit={edit && canManage} onMove={groupActions ? groupActions.move : null} onStatus={onStatus} onLeader={groupActions ? groupActions.leader : null} resa={groupActions ? { event, actions: groupActions } : null} />)}
       </div>
       <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} showFaction={sides.length > 1 || sides[0] === null} />
       {canManage && <InvGroups blocks={invBlocksPvp(event)} />}
@@ -526,10 +535,11 @@ function invBlocksPvp(event) {
   const groupes = [];
   pvpSides(event).forEach((f) => {
     const list = sideCount(event, f);
-    const r = window.pvpRule(event, list.length + sideBench(event, f).length);
-    const { groups, reserve } = buildGroups(list, r);
+    const resas = resasDe(event, f);
+    const r = window.pvpRule(event, list.length + sideBench(event, f).length + resas.length);
+    const { groups, reserve } = buildGroups(list.concat(resas), r);
     const mot = r.mode === "arene" ? "Équipe " : "Groupe ";
-    groups.forEach((g, i) => groupes.push({ title: mot + (i + 1), list: g.members }));
+    groups.forEach((g, i) => groupes.push({ title: mot + (i + 1), list: sansResas(g.members) }));
     if (reserve.length) groupes.push({ title: "Hors groupes", list: reserve });
   });
   return parFaction(groupes);
@@ -611,7 +621,8 @@ function RosterMember({ s, dim, rank, noPts }) {
 function DungeonRoster({ event, canManage, groupActions }) {
   const [edit, setEdit] = useState(false);
   const list = event.signups.filter((s) => s.status === "confirmed");
-  const groups = buildDungeonGroups(list);
+  const groups = buildDungeonGroups(list.concat(resasDe(event)));
+  const resa = groupActions ? { event, actions: groupActions, candidats: list.filter((x) => !(x.group > 0)) } : null;
   const onStatus = groupActions ? groupActions.status : null;
   const slot = (role, k) => <div key={k} className="pvp-slot" style={{ color: window.ROLES[role].color }}>{window.ROLES[role].glyph} {window.ROLES[role].label}</div>;
   const onMove = groupActions ? groupActions.move : null;
@@ -622,6 +633,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
       <GroupToolbar edit={edit} setEdit={setEdit} busy={groupActions.busy} hasManual={list.some((s) => s.group > 0)} onReset={() => groupActions.reset(event.id)}>
         <ManualAddButton event={event} actions={groupActions} />
         <LinkButton event={event} actions={groupActions} />
+        {edit && <ReserveButton event={event} actions={groupActions} />}
       </GroupToolbar>}
       <div className="dungeon-groups">
         {groups.map((g, i) => {
@@ -634,7 +646,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
           return (
             <div key={i} className={"pvp-group" + (complete ? " complete" : "") + (over ? " over" : "")}>
               <div className="pvp-group-title">Groupe {i + 1}{complete ? " · complet" : ""}{over ? " · " + g.members.length + "/5 (trop de joueurs)" : ""}</div>
-              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} onStatus={onStatus} onLeader={groupActions ? (x) => groupActions.leader(x, g.members) : null} />)}
+              {g.members.map((m) => <GroupMember key={m.id} s={m} edit={edit && canManage} max={groups.length} allowNew onMove={onMove} onStatus={onStatus} onLeader={groupActions ? (x) => groupActions.leader(x, g.members) : null} resa={resa} />)}
               {needTank && slot("tank", "t")}
               {needHeal && slot("heal", "h")}
               {Array.from({ length: free }, (_, k) => slot("dps", "d" + k))}
@@ -642,7 +654,7 @@ function DungeonRoster({ event, canManage, groupActions }) {
         })}
       </div>
       <StatusBlocks event={event} edit={edit && canManage} onStatus={onStatus} />
-      {canManage && <InvGroups blocks={parFaction(groups.map((g, i) => ({ title: "Groupe " + (i + 1), list: g.members })))} />}
+      {canManage && <InvGroups blocks={parFaction(groups.map((g, i) => ({ title: "Groupe " + (i + 1), list: sansResas(g.members) })))} />}
     </div>);
 }
 
@@ -918,6 +930,103 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
       {full && <div>Ce camp est complet : tu seras inscrit comme remplaçant.</div>}
       {!full && role === "heal" && healsFull && <div>Toutes les places de soigneur sont prises : tu seras remplaçant, ou choisis une spé DPS.</div>}
     </div>);
+}
+
+// ---- Places réservées dans un groupe ----
+function ReservedSlot({ s, edit, resa }) {
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const r = window.ROLES[s.role] || {};
+  const candidats = resa ? (resa.candidats || []).filter((x) => !s.faction || x.faction === s.faction) : [];
+  async function run(f) {setBusy(true);try {await f();} finally {setBusy(false);}}
+  return (
+    <div className="gm-row resa-row">
+      <div className="resa-slot" title={"Place réservée par l'organisateur" + (s.note ? " — " + s.note : "")}>
+        <span className="resa-lock" aria-hidden="true">🔒</span>
+        <span className="resa-role" style={{ color: r.color }}>{r.glyph} {r.label}</span>
+        <span className="resa-label">{s.note ? <strong>{s.note}</strong> : "Place réservée"}</span>
+      </div>
+      {edit && resa &&
+      <div className="gm-tools">
+          <select className="group-pick resa-give" value="" disabled={busy || !candidats.length} title="Donner cette place à un joueur inscrit"
+        onChange={(e) => {const id = e.target.value;if (id) run(() => resa.actions.liberer(resa.event.id, s.id, id));}}>
+            <option value="">{candidats.length ? "Attribuer à…" : "Aucun joueur à placer"}</option>
+            {candidats.map((x) => <option key={x.id} value={x.id}>{x.pseudo}</option>)}
+          </select>
+          <button type="button" className="oi-btn resa-edit" disabled={busy} onClick={() => setOpen(true)} title="Modifier la place réservée">Modifier</button>
+          <button type="button" className="oi-btn danger resa-free" disabled={busy} onClick={() => run(() => resa.actions.liberer(resa.event.id, s.id))} title="Libérer la place">Libérer</button>
+        </div>
+      }
+      {open && <ReserveModal event={resa.event} actions={resa.actions} resa={s} onClose={() => setOpen(false)} />}
+    </div>);
+}
+
+function ReserveButton({ event, actions }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="oi-btn reserve-btn" onClick={() => setOpen(true)}>🔒 Réserver une place</button>
+      {open && <ReserveModal event={event} actions={actions} onClose={() => setOpen(false)} />}
+    </>);
+}
+
+function ReserveModal({ event, actions, resa, onClose }) {
+  const pvp = event.type === "pvp";
+  const r = pvp ? window.pvpRule(event) : null;
+  const sides = pvp ? pvpSides(event) : [];
+  const avecFaction = pvp && r.mode !== "arene" && r.mode !== "solo";
+  const [faction, setFaction] = useState(resa ? resa.faction || "Alliance" : sides[0] || "Alliance");
+  // nombre de groupes proposés : ceux qui existent + 1 nouveau (donjon, JcJ illimité)
+  let nb;
+  if (pvp) {
+    const f = r.mode === "arene" ? null : r.mode === "solo" ? event.faction || "Alliance" : faction;
+    const list = sideCount(event, f).concat(resasDe(event, f));
+    const rr = window.pvpRule(event, list.length + sideBench(event, f).length);
+    nb = buildGroups(list, rr).groups.length + (rr.unlimited ? 1 : 0);
+  } else {
+    nb = buildDungeonGroups(event.signups.filter((s) => s.status === "confirmed").concat(resasDe(event))).length + 1;
+  }
+  const roles = pvp ? ["heal", "dps"] : ["tank", "heal", "dps"];
+  const [groupe, setGroupe] = useState(resa ? resa.group : 1);
+  const [role, setRole] = useState(resa ? resa.role : "dps");
+  const [note, setNote] = useState(resa ? resa.note || "" : "");
+  const [err, setErr] = useState("");
+  async function save() {
+    setErr("");
+    try {
+      await actions.reserver(event.id, { reservationId: resa ? resa.id : "", groupe, role, faction: avecFaction ? faction : "", note });
+      onClose();
+    } catch (ex) {setErr(ex.message);}
+  }
+  return (
+    <window.Modal title={(resa ? "Modifier la place réservée" : "Réserver une place") + " — " + event.title} onClose={onClose}>
+      <div className="orga-form reserve-form">
+        <p className="admin-help">La place est gardée dans le groupe choisi : le placement automatique ne la donne à personne{pvp ? " et elle compte dans le nombre de places de la faction" : ""}. Quand le joueur est inscrit, utilise « Attribuer à… » pour lui donner la place.</p>
+        {avecFaction &&
+        <div className="field"><span className="field-label">Faction</span>
+            <div className="seg">{["Alliance", "Horde"].map((f) => <button key={f} type="button" className={"seg-btn" + (faction === f ? " on" : "")} onClick={() => setFaction(f)}>{f}</button>)}</div>
+          </div>
+        }
+        <div className="field-row">
+          <label className="field"><span className="field-label">{pvp && r.mode === "arene" ? "Équipe" : "Groupe"}</span>
+            <select className="inp resa-groupe" value={groupe} onChange={(e) => setGroupe(Number(e.target.value))}>
+              {Array.from({ length: Math.max(nb, groupe) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{(pvp && r.mode === "arene" ? "Équipe " : "Groupe ") + n}</option>)}
+            </select>
+          </label>
+          <div className="field"><span className="field-label">Rôle</span>
+            <div className="seg">{roles.map((k) => <button key={k} type="button" className={"seg-btn resa-role-" + k + (role === k ? " on" : "")} onClick={() => setRole(k)}>{window.ROLES[k].glyph} {window.ROLES[k].label}</button>)}</div>
+          </div>
+        </div>
+        <label className="field"><span className="field-label">Pour qui ? (facultatif)</span>
+          <input className="inp resa-note" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex : Arthas, un invité, le soigneur de Lina…" />
+        </label>
+        {err && <div className="form-err">{err}</div>}
+        <div className="modal-actions">
+          <button type="button" className="oi-btn" onClick={onClose}>Annuler</button>
+          <button type="button" className="btn-primary" disabled={actions.busy} onClick={save}>{resa ? "Enregistrer" : "Réserver"}</button>
+        </div>
+      </div>
+    </window.Modal>);
 }
 
 // ---- Organisateurs d'un événement : principal + co-organisateurs ----
@@ -1267,11 +1376,12 @@ function eventGroups(event) {
     pvpSides(event).forEach((f) => {
       const list = sideCount(event, f);
       const r = window.pvpRule(event, list.length + sideBench(event, f).length);
-      buildGroups(list, r).groups.forEach((g) => out.push({ members: g.members, faction: f }));
+      const resas = resasDe(event, f);
+      buildGroups(list.concat(resas), window.pvpRule(event, list.length + sideBench(event, f).length + resas.length)).groups.forEach((g) => out.push({ members: sansResas(g.members), faction: f }));
     });
     return out;
   }
-  if (event.type === "mythic") return buildDungeonGroups(event.signups.filter((s) => s.status === "confirmed")).map((g) => ({ members: g.members }));
+  if (event.type === "mythic") return buildDungeonGroups(event.signups.filter((s) => s.status === "confirmed").concat(resasDe(event))).map((g) => ({ members: sansResas(g.members) }));
   return [];
 }
 

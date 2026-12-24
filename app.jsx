@@ -250,6 +250,8 @@ function App() {
     point: (evenementId, payload) => act("pointer", { evenementId, ...payload }),
     genLink: (evenementId, desactiver) => act("genererLien", { evenementId, desactiver: !!desactiver }),
     status: (inscriptionId, statut) => act("modifierInscription", { inscriptionId, statut }).catch((e) => setLoadErr(e.message)),
+    reserver: (evenementId, d) => act("reserverPlace", Object.assign({ evenementId }, d)),
+    liberer: (evenementId, reservationId, inscriptionId) => act("libererPlace", { evenementId, reservationId, inscriptionId: inscriptionId || "" }).catch((e) => setLoadErr(e.message)),
     orgas: (evenementId, organisateur, coOrgas) => act("definirOrganisateurs", { evenementId, organisateur, coOrgas }),
     leader: (s, groupe) => act("definirLeader", { inscriptionId: s.id, leader: !s.leader, autres: groupe.filter((m) => m.id !== s.id).map((m) => m.id) }).catch((e) => setLoadErr(e.message)),
   };
