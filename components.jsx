@@ -314,9 +314,11 @@ function resasDe(event, faction) {
 }
 // Règle d'un camp JcJ (places réservées vides comprises) ; extra = joueurs en plus à prévoir
 function regleCote(event, faction, extra) {
-  const r = window.pvpRule(event, sideCount(event, faction).length + sideBench(event, faction).length + resasDe(event, faction).length + (extra || 0));
+  const r0 = window.pvpRule(event, sideCount(event, faction).length + sideBench(event, faction).length + resasDe(event, faction).length + (extra || 0));
+  // règle stricte : 1 soigneur et 4 DPS par groupe de 5 (petites équipes d'arène : pas de maximum de DPS)
+  const r = { ...r0, strict: !!event.strict, maxDps: r0.groupSize >= 5 ? r0.groupSize - 1 : r0.groupSize };
   if (!r.unlimited) return r;
-  const n = Math.max(r.groups, ...(event.reservations || []).filter((x) => !faction || x.faction === faction).map((x) => x.group || 0));
+  const n = Math.max(r.groups, (event.groupCounts || {})[faction || "tous"] || 0, ...(event.reservations || []).filter((x) => !faction || x.faction === faction).map((x) => x.group || 0));
   return { ...r, groups: n, heals: n };
 }
 // Conditions d'une place réservée, en clair. campImpose : la faction est celle du camp, inutile de la répéter.
@@ -368,6 +370,22 @@ function buildGroups(list, r) {
   list.filter(inRange).forEach((s) => groups[s.group - 1].members.push({ ...s, pinned: true }));
   const auto = list.filter((s) => !inRange(s)).sort(byStatus);
   const hasHeal = (g) => g.members.some((m) => m.role === "heal");
+  if (r.strict) {
+    // Règle stricte : jamais 2 soigneurs ni plus de 4 DPS ; la place du soigneur reste libre s'il en manque un.
+    const nbDps = (g) => g.members.filter((m) => m.role === "dps").length;
+    const libre = (g) => r.groupSize - g.members.length;
+    auto.filter((s) => s.role === "heal").forEach((h) => {
+      const ok = groups.filter((g) => !hasHeal(g) && libre(g) > 0);
+      const g = ok.find((x) => libre(x) > r.maxDps - nbDps(x)) || ok[0]; // d'abord une place qu'un DPS ne pourrait pas prendre
+      if (g) g.members.push(h);else reserve.push(h);
+    });
+    auto.filter((s) => s.role !== "heal").forEach((d) => {
+      const g = groups.find((x) => nbDps(x) < r.maxDps && libre(x) > 0);
+      if (g) g.members.push(d);else reserve.push(d);
+    });
+    groups.forEach((g) => g.members.sort((x, y) => rangRole(x) - rangRole(y)));
+    return { groups, reserve };
+  }
   const overflow = [];
   auto.filter((s) => s.role === "heal").forEach((h) => {
     const g = groups.find((x) => !hasHeal(x) && x.members.length < r.groupSize);
@@ -520,9 +538,10 @@ function PvpRoster({ event, canManage, groupActions }) {
   const r = window.pvpRule(event);
   const sides = pvpSides(event);
   const onStatus = groupActions ? groupActions.status : null;
+  const compo = event.strict && r.groupSize >= 5 ? "1 soigneur et " + (r.groupSize - 1) + " DPS par groupe de " + r.groupSize : "1 soigneur par groupe de " + r.groupSize;
   const rule = r.mode === "arene" ? "Équipes de " + r.groupSize + " · factions mélangées · pas de tank · 1 soigneur max par équipe" :
-  r.mode === "solo" ? "Entraînement contre l'IA · réservé à la faction " + (event.faction || "?") + " · " + r.perSide + " joueurs · pas de tank · 1 soigneur par groupe de " + r.groupSize :
-  "Pas de tank · 1 soigneur par groupe de " + r.groupSize + " · " + (r.unlimited ? "nombre de joueurs illimité" : r.perSide + " joueurs par faction");
+  r.mode === "solo" ? "Entraînement contre l'IA · réservé à la faction " + (event.faction || "?") + " · " + r.perSide + " joueurs · pas de tank · " + compo :
+  "Pas de tank · " + compo + " · " + (r.unlimited ? "nombre de joueurs illimité" : r.perSide + " joueurs par faction");
   return (
     <div className="roster">
       <div className="pvp-rule">{rule}</div>
@@ -950,13 +969,16 @@ function PvpSignupInfo({ event, faction, role, mySignup }) {
   const complet = !r.unlimited && others.length + vides.length >= r.perSide;
   const resaRole = vides.some((x) => x.role ? x.role === role : !(role === "heal" && healsFull));
   const full = complet && !resaRole;
+  const dps = others.filter((s) => s.role !== "heal").length + vides.filter((x) => x.role === "dps").length;
+  const dpsFull = r.strict && !r.unlimited && !complet && role === "dps" && dps >= r.groups * r.maxDps;
   const resteResa = resaRole && (complet || role === "heal" && healsFull);
   if (mySignup && mySignup.bench) return null;
   return (
-    <div className={"pvp-info" + (full || role === "heal" && healsFull ? " warn" : "")}>
+    <div className={"pvp-info" + (full || dpsFull || role === "heal" && healsFull ? " warn" : "")}>
       <strong style={{ color: faction ? FACTION_COLORS[faction] : "#C19BFF" }}>{faction || "Arène"}</strong> : {others.length}{r.unlimited ? "" : "/" + r.perSide} joueurs{mode === "arene" ? " · " + r.groups + " équipe" + (r.groups > 1 ? "s" : "") : ""} · soigneurs {heals}/{r.heals}
       {full && <div>Ce camp est complet : tu seras inscrit comme remplaçant.</div>}
       {resteResa && <div>Il ne reste que des places réservées pour ce rôle. Si ton personnage remplit les conditions, la place est pour lui ; sinon tu seras inscrit comme remplaçant.</div>}
+      {dpsFull && <div>Toutes les places de DPS sont prises (4 par groupe de 5) : tu seras remplaçant, ou choisis une spé soigneur.</div>}
       {!full && !resteResa && role === "heal" && healsFull && <div>Toutes les places de soigneur sont prises : tu seras remplaçant, ou choisis une spé DPS.</div>}
     </div>);
 }
