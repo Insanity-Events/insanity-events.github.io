@@ -457,7 +457,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus, onLeader, resa }) {
   const list = sideCount(event, faction);
   const benchList = sideBench(event, faction);
   const resas = resasDe(event, faction);
-  const r = window.pvpRule(event, list.length + benchList.length + resas.length);
+  const r = window.pvpRule(event, list.length + benchList.length);
   const { groups, reserve } = buildGroups(list.concat(resas), r);
   const col = faction ? FACTION_COLORS[faction] : "#C19BFF";
   const groupWord = r.mode === "arene" ? "Équipe" : "Groupe";
@@ -466,7 +466,7 @@ function PvpSide({ event, faction, edit, onMove, onStatus, onLeader, resa }) {
     <div className="pvp-side" style={{ borderColor: col + "55" }}>
       <div className="pvp-side-head" style={{ color: col }}>
         <span className="pvp-side-name">{faction || "Équipes (factions mélangées)"}</span>
-        <span className="pvp-side-count">{list.length + resas.length}{r.unlimited ? "" : "/" + r.perSide}{resas.length > 0 && <span className="resa-count" title="dont places réservées"> · 🔒{resas.length}</span>}</span>
+        <span className="pvp-side-count">{list.length}{r.unlimited ? "" : "/" + r.perSide}</span>
         <span className="pvp-side-heals" title="Soigneurs (1 par groupe)">✚ {healCount}/{r.heals}</span>
       </div>
       <div className={"pvp-groups" + (groups.length > 4 ? " many" : "")}>
@@ -536,7 +536,7 @@ function invBlocksPvp(event) {
   pvpSides(event).forEach((f) => {
     const list = sideCount(event, f);
     const resas = resasDe(event, f);
-    const r = window.pvpRule(event, list.length + sideBench(event, f).length + resas.length);
+    const r = window.pvpRule(event, list.length + sideBench(event, f).length);
     const { groups, reserve } = buildGroups(list.concat(resas), r);
     const mot = r.mode === "arene" ? "Équipe " : "Groupe ";
     groups.forEach((g, i) => groupes.push({ title: mot + (i + 1), list: sansResas(g.members) }));
@@ -1001,7 +1001,7 @@ function ReserveModal({ event, actions, resa, onClose }) {
   return (
     <window.Modal title={(resa ? "Modifier la place réservée" : "Réserver une place") + " — " + event.title} onClose={onClose}>
       <div className="orga-form reserve-form">
-        <p className="admin-help">La place est gardée dans le groupe choisi : le placement automatique ne la donne à personne{pvp ? " et elle compte dans le nombre de places de la faction" : ""}. Quand le joueur est inscrit, utilise « Attribuer à… » pour lui donner la place.</p>
+        <p className="admin-help">La place est gardée dans le groupe choisi : le placement automatique ne la donne à personne. Elle ne compte pas dans le nombre d'inscrits. Quand le joueur est inscrit, utilise « Attribuer à… » pour lui donner la place.</p>
         {avecFaction &&
         <div className="field"><span className="field-label">Faction</span>
             <div className="seg">{["Alliance", "Horde"].map((f) => <button key={f} type="button" className={"seg-btn" + (faction === f ? " on" : "")} onClick={() => setFaction(f)}>{f}</button>)}</div>
@@ -1377,7 +1377,7 @@ function eventGroups(event) {
       const list = sideCount(event, f);
       const r = window.pvpRule(event, list.length + sideBench(event, f).length);
       const resas = resasDe(event, f);
-      buildGroups(list.concat(resas), window.pvpRule(event, list.length + sideBench(event, f).length + resas.length)).groups.forEach((g) => out.push({ members: sansResas(g.members), faction: f }));
+      buildGroups(list.concat(resas), window.pvpRule(event, list.length + sideBench(event, f).length)).groups.forEach((g) => out.push({ members: sansResas(g.members), faction: f }));
     });
     return out;
   }
