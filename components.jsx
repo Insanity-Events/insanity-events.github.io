@@ -331,6 +331,14 @@ function condsResa(x, campImpose) {
   [c.races, c.classes, c.realms].forEach((l) => {if (l && l.length) out.push(l.join(" ou "));});
   return out;
 }
+// Le joueur remplit-il toutes les conditions de la place ? (même règle que le serveur)
+function remplitResa(s, x) {
+  const c = x.conds || {}, cle = (r) => String(r || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const dans = (l, v) => !(l && l.length) || l.includes(v);
+  return !(x.role && s.role !== x.role) && !(x.faction && s.faction !== x.faction) &&
+  !((c.levelMin || c.levelMax) && !s.level) && !(c.levelMin && s.level < c.levelMin) && !(c.levelMax && s.level > c.levelMax) &&
+  dans(c.races, s.race) && dans(c.classes, s.cls) && dans((c.realms || []).map(cle), cle(s.realm));
+}
 const campImpose = (event) => event.type === "pvp" && window.pvpRule(event).mode !== "arene";
 const sansResas = (l) => l.filter((m) => !m.reserve);
 function pvpSides(event) {
@@ -990,7 +998,7 @@ function ReservedSlot({ s, edit, resa }) {
   const r = window.ROLES[s.role] || {};
   const impose = resa ? campImpose(resa.event) : false;
   const conds = condsResa(s, impose);
-  const candidats = resa ? (resa.candidats || []).filter((x) => (!impose || x.faction === s.faction) && (!s.role || x.role === s.role)) : [];
+  const candidats = resa ? (resa.candidats || []).filter((x) => remplitResa(x, s)) : [];
   async function run(f) {setBusy(true);try {await f();} finally {setBusy(false);}}
   return (
     <div className="gm-row resa-row">
@@ -1004,9 +1012,9 @@ function ReservedSlot({ s, edit, resa }) {
       </div>
       {edit && resa &&
       <div className="gm-tools">
-          <select className="group-pick resa-give" value="" disabled={busy || !candidats.length} title="Donner cette place à un joueur inscrit, même s'il ne remplit pas les conditions"
+          <select className="group-pick resa-give" value="" disabled={busy || !candidats.length} title="Donner cette place à un joueur inscrit qui remplit les conditions"
         onChange={(e) => {const id = e.target.value;if (id) run(() => resa.actions.liberer(resa.event.id, s.id, id));}}>
-            <option value="">{candidats.length ? "Attribuer à…" : "Aucun joueur à placer"}</option>
+            <option value="">{candidats.length ? "Attribuer à…" : conds.length ? "Aucun joueur ne convient" : "Aucun joueur à placer"}</option>
             {candidats.map((x) => <option key={x.id} value={x.id}>{x.pseudo}{x.bench ? " (remplaçant)" : ""}</option>)}
           </select>
           <button type="button" className="oi-btn resa-edit" disabled={busy} onClick={() => setOpen(true)} title="Modifier la place réservée et ses conditions">Modifier</button>
